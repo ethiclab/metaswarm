@@ -29,7 +29,9 @@ Then add the shell function the installer prints to your shell profile (see [The
 
 The config has two entries: `instructions` pointing at the clone's `.opencode/OPENCODE.md`, and, if the clone contains the BEADS MCP server, `mcp.servers.beads`. If you already have a config, the installer does not change it. It prints the entries that are missing so you can add them yourself.
 
-The installer does not parse your config. It looks for the two paths as text. So a path that appears only inside a comment of an `opencode.jsonc` counts as configured, and no snippet is printed for it. If you commented an entry out, add it back yourself.
+The installer does not read the entries of your config. It looks for the two paths as text. So a path that appears only inside a comment of an `opencode.jsonc` counts as configured, and no snippet is printed for it. If you commented an entry out, add it back yourself.
+
+If `node` is on `PATH`, the installer does check that an existing `opencode.json` or `opencode.jsonc` is valid JSON or JSONC (comments and trailing commas are fine). OpenCode ignores a config file it cannot parse, whole, without an error on screen: the instructions and the BEADS server then silently stop working, while skills, commands and agents keep working because they are linked files. A missing comma after pasting one of the snippets is the usual cause. The installer prints a warning with the line of the error and repeats it in the final summary. It does not change the file.
 
 The installer never replaces something that is not metaswarm's. A file, a directory or a symlink of yours that sits where a link would go is skipped with a warning. An agent file you wrote yourself with the name of a metaswarm agent is kept, with a warning. A generated agent that you edited by hand is also kept. To overwrite it, run the generator yourself with `--force`:
 

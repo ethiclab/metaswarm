@@ -47,7 +47,7 @@ new_env() {
 # inst <args...>: run the installer with the temp HOME/XDG; sets OUT and RC
 inst() {
   RC=0
-  OUT="$(cd "$CWD" && HOME="$H" XDG_CONFIG_HOME="$X" METASWARM_REPO_URL="${REPO_URL:-$URL_UNUSED}" METASWARM_REF="${REF:-distro}" bash "$INSTALL" "$@" 2>&1 </dev/null)" || RC=$?
+  OUT="$(cd "$CWD" && PATH="${INST_PATH:-$PATH}" HOME="$H" XDG_CONFIG_HOME="$X" METASWARM_REPO_URL="${REPO_URL:-$URL_UNUSED}" METASWARM_REF="${REF:-distro}" bash "$INSTALL" "$@" 2>&1 </dev/null)" || RC=$?
 }
 
 has() { case "$OUT" in *"$1"*) return 0 ;; esac; return 1; }
@@ -256,6 +256,50 @@ has '"instructions"' && has "\"$T/.opencode/OPENCODE.md\"" && pass "foreign open
 printf '{\n  // metaswarm\n  "instructions": ["%s/.opencode/OPENCODE.md"],\n}\n' "$T" > "$OC/opencode.jsonc"
 inst --from "$T"
 [ "$RC" = "0" ] && ! has '"instructions"' && pass "opencode.jsonc that references the checkout: no snippet" || fail "jsonc referencing the checkout: snippet printed"
+
+# A config that OpenCode cannot parse is ignored whole, so the installer says so.
+INVALID_MSG="is not valid JSON"
+# the case that references the checkout (no snippet is printed) but lacks a comma
+new_env; mkdir -p "$OC"
+printf '{\n  "$schema": "https://opencode.ai/config.json"\n  "instructions": ["%s/.opencode/OPENCODE.md"]\n}\n' "$T" > "$OC/opencode.jsonc"; before="$(sha < "$OC/opencode.jsonc")"
+inst --from "$T"
+[ "$RC" = "0" ] && [ "$(sha < "$OC/opencode.jsonc")" = "$before" ] && pass "malformed opencode.jsonc: exit 0, file untouched" || fail "malformed opencode.jsonc: rc=$RC or file changed"
+has "$OC/opencode.jsonc $INVALID_MSG" && pass "malformed opencode.jsonc: reported by path" || fail "malformed opencode.jsonc not reported: $(printf '%s\n' "$OUT" | grep -i 'valid' | head -2)"
+has "line 3" && pass "malformed opencode.jsonc: the line of the error is given" || fail "malformed opencode.jsonc: no line: $(printf '%s\n' "$OUT" | grep -i 'valid' | head -2)"
+has "ignores" && pass "malformed opencode.jsonc: says OpenCode ignores the file" || fail "malformed opencode.jsonc: consequence not stated"
+# malformed opencode.json
+new_env; mkdir -p "$OC"
+printf '{\n  "theme": "mine"\n' > "$OC/opencode.json"; before="$(sha < "$OC/opencode.json")"
+inst --from "$T"
+[ "$RC" = "0" ] && [ "$(sha < "$OC/opencode.json")" = "$before" ] && has "$OC/opencode.json $INVALID_MSG" && pass "malformed opencode.json: reported, exit 0, file untouched" || fail "malformed opencode.json: rc=$RC, $(printf '%s\n' "$OUT" | grep -i 'valid' | head -2)"
+has '"instructions"' && pass "malformed opencode.json: the missing snippet is still printed" || fail "malformed opencode.json: snippet missing"
+# valid JSONC is not reported: comments, trailing commas, and comment-like text inside strings
+new_env; mkdir -p "$OC"
+printf '{\n  // a comment\n  "$schema": "https://opencode.ai/config.json", /* block\n  comment */\n  "note": "a \\"quoted\\" // not a comment, /* nor this */ ,}",\n  "list": [1, 2,],\n}\n' > "$OC/opencode.jsonc"
+inst --from "$T"
+[ "$RC" = "0" ] && ! has "$INVALID_MSG" && pass "valid JSONC (comments, trailing commas, comment-like strings): not reported" || fail "valid JSONC reported: $(printf '%s\n' "$OUT" | grep -i 'valid' | head -2)"
+# an unterminated block comment is an error
+new_env; mkdir -p "$OC"
+printf '{\n  "theme": "mine" /* never closed\n}\n' > "$OC/opencode.jsonc"
+inst --from "$T"
+has "$OC/opencode.jsonc $INVALID_MSG" && pass "unterminated block comment: reported" || fail "unterminated block comment not reported"
+# an empty file is an error
+new_env; mkdir -p "$OC"
+: > "$OC/opencode.json"
+inst --from "$T"
+has "$OC/opencode.json $INVALID_MSG" && pass "empty opencode.json: reported" || fail "empty opencode.json not reported"
+# the config the installer writes itself is never reported
+new_env
+inst --from "$T"
+! has "$INVALID_MSG" && pass "config written by the installer: not reported" || fail "installer's own config reported"
+# without node the check is skipped: no report, no failure
+NONODE="$TMP_BASE/nonode"; mkdir -p "$NONODE"
+( IFS=:; for d in $PATH; do [ -d "$d" ] || continue; for f in "$d"/*; do b="${f##*/}"; case "$b" in node|nodejs) continue ;; esac; if [ -x "$f" ] && [ ! -e "$NONODE/$b" ]; then ln -s "$f" "$NONODE/$b" || true; fi; done; done ) 2>/dev/null
+command -v node >/dev/null 2>&1 && ! PATH="$NONODE" command -v node >/dev/null 2>&1 && pass "test setup: a PATH without node" || fail "test setup: a PATH without node"
+new_env; mkdir -p "$OC"
+printf '{\n  "theme": "mine"\n' > "$OC/opencode.json"
+INST_PATH="$NONODE" inst --from "$T"
+[ "$RC" = "0" ] && ! has "$INVALID_MSG" && has '"instructions"' && pass "without node: check skipped, install still completes" || fail "without node: rc=$RC, $(printf '%s\n' "$OUT" | tail -3)"
 
 echo "Test 7: plugin and MCP server present in the checkout"
 new_env

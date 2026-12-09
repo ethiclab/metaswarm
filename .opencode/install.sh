@@ -133,6 +133,7 @@ unlink_ours() {
 
 LINKED=0
 SKIPPED=0
+BAD_CONFIG=""
 # link_one <source> <target>: never replaces anything
 link_one() {
   if [ -L "$2" ] || [ -e "$2" ]; then
@@ -195,10 +196,59 @@ config_has() {
   return 1
 }
 
+# config_syntax_error <file>: print why <file> is not valid JSON or JSONC, and return 0.
+# Return 1 when it parses, or when node is not there to check it.
+# Comments and trailing commas are accepted, as OpenCode accepts them.
+config_syntax_error() {
+  command -v node >/dev/null 2>&1 || return 1
+  node - "$1" <<'JS' 2>/dev/null
+const fs = require("fs");
+let t;
+try { t = fs.readFileSync(process.argv[2], "utf8"); } catch (e) { process.exit(1); }
+if (t.charCodeAt(0) === 0xfeff) t = " " + t.slice(1);
+// Blank out comments and trailing commas, keeping every offset and newline.
+const o = t.split("");
+const blank = (a, b) => { for (let k = a; k < b; k++) if (o[k] !== "\n") o[k] = " "; };
+const lineOf = (pos) => t.slice(0, pos).split("\n").length;
+let i = 0, lastComma = -1, problem = "";
+while (i < t.length && !problem) {
+  const c = t[i], d = t[i + 1];
+  if (c === '"') {
+    let j = i + 1;
+    while (j < t.length && t[j] !== '"' && t[j] !== "\n") j += t[j] === "\\" ? 2 : 1;
+    lastComma = -1; i = j + 1;
+  } else if (c === "/" && d === "/") {
+    let j = i; while (j < t.length && t[j] !== "\n") j++;
+    blank(i, j); i = j;
+  } else if (c === "/" && d === "*") {
+    const j = t.indexOf("*/", i + 2);
+    if (j < 0) { problem = "line " + lineOf(i) + ": a /* comment is never closed"; break; }
+    blank(i, j + 2); i = j + 2;
+  } else {
+    if (c === ",") lastComma = i;
+    else if ((c === "}" || c === "]") && lastComma >= 0) { o[lastComma] = " "; lastComma = -1; }
+    else if (!/\s/.test(c)) lastComma = -1;
+    i++;
+  }
+}
+if (!problem) {
+  const clean = o.join("");
+  if (!clean.trim()) problem = "the file is empty";
+  else try { JSON.parse(clean); } catch (e) {
+    const m = /position (\d+)/.exec(e.message);
+    const what = e.message.replace(/ in JSON at position \d+.*$/s, "").replace(/\s*\(line \d+ column \d+\)/, "").replace(/,? "?\.\.\..*$/s, "");
+    problem = m ? "line " + lineOf(Number(m[1])) + ": " + what : what;
+  }
+}
+if (!problem) process.exit(1);
+console.log(problem);
+JS
+}
+
 configure() {
   local oc="$1" clone="$2" phys="$3"
   local inst="$clone/.opencode/OPENCODE.md" srv="$clone/.opencode/mcp/beads-mcp-server.ts"
-  local cfg="$oc/opencode.json" cfgc="$oc/opencode.jsonc" have_srv=0 tmp existing
+  local cfg="$oc/opencode.json" cfgc="$oc/opencode.jsonc" have_srv=0 tmp existing f why
   [ -f "$srv" ] && have_srv=1
 
   if [ ! -e "$cfg" ] && [ ! -L "$cfg" ] && [ ! -e "$cfgc" ] && [ ! -L "$cfgc" ]; then
@@ -229,6 +279,14 @@ configure() {
   # A config exists: it is the user's. Say what is missing, change nothing.
   existing="$cfg"
   [ -e "$cfg" ] || existing="$cfgc"
+  for f in "$cfg" "$cfgc"; do
+    [ -f "$f" ] || continue
+    why="$(config_syntax_error "$f")" || continue
+    echo ""
+    warn "$f is not valid JSON or JSONC ($why)."
+    warn "OpenCode ignores the whole file until this is fixed, so nothing in it takes effect."
+    BAD_CONFIG="$f"
+  done
   if ! config_has "$inst" "$cfg" "$cfgc" && ! config_has "$phys/.opencode/OPENCODE.md" "$cfg" "$cfgc"; then
     echo ""
     say "$existing does not load the metaswarm instructions. Add this entry to it"
@@ -300,6 +358,9 @@ install() {
     say "Finished with errors (see above)."
     echo ""
     exit 1
+  fi
+  if [ -n "$BAD_CONFIG" ]; then
+    say "$BAD_CONFIG is not valid (see the warning above): OpenCode ignores it until it is fixed"
   fi
   if [ "$SKIPPED" != 0 ]; then
     say "$SKIPPED link(s) were skipped (see the warnings above): those names are NOT served"
