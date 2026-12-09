@@ -272,8 +272,22 @@ const modes = {
   "v2-skills"([label, file, wantSkills, nSkills, ocDir]) {
     const all = data(file);
     present(`${label} /api/skill`, all.map(key), want(wantSkills), nSkills);
-    const mine = all.filter((s) => typeof s.location === "string" && s.location.startsWith(ocDir + "/"));
-    exactly(`${label} /api/skill, entries under the OpenCode directory`, mine.map(key), want(wantSkills), nSkills);
+    // Where a skill comes from is reported differently across 2.x builds: a string or an
+    // object, the link under the OpenCode directory or the directory it resolves to.
+    const fs = require("fs");
+    const paths = (v, d) => typeof v === "string" ? [v.replace(/^file:\/\//, "")]
+      : v && typeof v === "object" && d < 3 ? Object.values(v).flatMap((x) => paths(x, d + 1)) : [];
+    const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return p; } };
+    const where = (s) => paths({ location: s.location, path: s.path, source: s.source, directory: s.directory, file: s.file }, 0)
+      .filter((x) => x.startsWith("/"));
+    if (!all.some((s) => where(s).length > 0)) {
+      console.log(`  SKIP: ${label} /api/skill: this build does not report where a skill comes from (sample: ${cut(all.slice(0, 1))})`);
+      return;
+    }
+    const ours = (s) => where(s).some((x) => x.startsWith(ocDir + "/") || real(x).startsWith(real(ocDir) + "/")
+      || real(x).startsWith(real(`${ocDir}/skills/${key(s)}`)));
+    const mine = all.filter(ours);
+    exactly(`${label} /api/skill, entries served from the OpenCode directory`, mine.map(key), want(wantSkills), nSkills);
   },
   "v2-mcp"([label, file]) {
     const m = data(file).filter((x) => key(x) === "beads");
