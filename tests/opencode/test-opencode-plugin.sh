@@ -2,7 +2,7 @@
 # tests/opencode/test-opencode-plugin.sh
 # Tests for the two OpenCode runtime files that the installer links and configures:
 #   .opencode/session/metaswarm-session.js   session plugin (OpenCode 1.x and 2.x)
-#   .opencode/mcp/beads-mcp-server.ts        BEADS MCP server, run as `node <file>`
+#   .opencode/mcp/beads-mcp-server.mjs        BEADS MCP server, run as `node <file>`
 #
 # The assertions are in helpers/*.mjs and run under node; this wrapper builds the
 # fixtures and counts the PASS/FAIL lines. No OpenCode binary, no bd, no network.
@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PHYS_ROOT="$(cd "$ROOT" && pwd -P)"
 PLUGIN="$ROOT/.opencode/session/metaswarm-session.js"
-SERVER="$ROOT/.opencode/mcp/beads-mcp-server.ts"
+SERVER="$ROOT/.opencode/mcp/beads-mcp-server.mjs"
 HELPERS="$SCRIPT_DIR/helpers"
 PASS=0
 FAIL=0
@@ -99,9 +99,9 @@ fi
 
 echo "Test 4: BEADS MCP server over stdio"
 NODE_VER="$(node -p 'process.versions.node')"
-NODE_MAJOR="${NODE_VER%%.*}"; NODE_REST="${NODE_VER#*.}"; NODE_MINOR="${NODE_REST%%.*}"
-if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 18 ]; }; then
-  echo "  SKIP: node $NODE_VER cannot run a .ts file directly (needs >= 22.18); the MCP handshake is not tested"
+NODE_MAJOR="${NODE_VER%%.*}"
+if [ "$NODE_MAJOR" -lt 18 ]; then
+  echo "  SKIP: node $NODE_VER is older than 18; the MCP handshake is not tested"
 elif [ ! -f "$SERVER" ]; then
   fail "MCP: no server file"
 else

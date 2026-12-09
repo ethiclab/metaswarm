@@ -152,7 +152,7 @@ use_home() {
 new_project() { mkdir -p "$1" && git -C "$1" init -q >/dev/null 2>&1; }
 
 node_ok_for_mcp() {
-  node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' 2>/dev/null
+  node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' 2>/dev/null
 }
 
 # --- Assertions on what OpenCode reports, written in node ---
@@ -414,7 +414,7 @@ run_v1() {
       fail "1.x mcp list (exit $rc): $(cat "$out/mcp.out" "$out/mcp.err" | sed "s/$(printf '\033')\[[0-9;]*m//g" | tr '\n' ' ' | cut -c1-300)"
     fi
   else
-    skip "1.x mcp list: node $(node --version 2>/dev/null) is older than 22.18 and cannot run the BEADS MCP server (.ts)"
+    skip "1.x mcp list: node $(node --version 2>/dev/null) is older than 18 and cannot run the BEADS MCP server"
   fi
   cd "$TMP_BASE" || true
 
@@ -532,7 +532,7 @@ check_all() {
   if node_ok_for_mcp; then
     run_checks v2-mcp "$label" "$out/mcp.json"
   else
-    skip "$label /api/mcp: node $(node --version 2>/dev/null) is older than 22.18 and cannot run the BEADS MCP server (.ts)"
+    skip "$label /api/mcp: node $(node --version 2>/dev/null) is older than 18 and cannot run the BEADS MCP server"
   fi
 }
 server_failed() { fail "$1: the server did not come up within ${START_TIMEOUT}s: $(tail -5 "$SRV_LOG" 2>/dev/null | tr '\n' ' ' | cut -c1-400)"; }

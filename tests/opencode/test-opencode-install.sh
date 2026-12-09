@@ -93,13 +93,13 @@ mk_tree() {
   mkdir -p "$t/skills/not-a-skill"; echo "no SKILL.md here" > "$t/skills/not-a-skill/notes.txt"
   for f in prime.md status.md start-task.md $EXCLUDED; do cp "$ROOT/commands/$f" "$t/commands/$f"; done
   echo 'description = "x"' > "$t/commands/metaswarm/prime.toml"
-  rm -f "$t/.opencode/session/metaswarm-session.js" "$t/.opencode/mcp/beads-mcp-server.ts"
+  rm -f "$t/.opencode/session/metaswarm-session.js" "$t/.opencode/mcp/beads-mcp-server.mjs"
 }
 # add_wu4_stubs <tree>: the two files that arrive with the plugin/MCP work unit
 add_wu4_stubs() {
   mkdir -p "$1/.opencode/session" "$1/.opencode/mcp"
   echo 'export default { id: "metaswarm-session" };' > "$1/.opencode/session/metaswarm-session.js"
-  echo '// stub beads MCP server' > "$1/.opencode/mcp/beads-mcp-server.ts"
+  echo '// stub beads MCP server' > "$1/.opencode/mcp/beads-mcp-server.mjs"
 }
 write_user_agent() { printf -- '---\ndescription: mine\nmode: primary\n---\n\n# My own agent\n' > "$1"; }
 
@@ -311,7 +311,7 @@ CFG="$OC/opencode.json"
 node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$CFG" 2>/dev/null && pass "config is valid JSON with a space in the path" || fail "config is valid JSON with a space in the path"
 [ "$(json_get "$CFG" instructions.0)" = "$TW/.opencode/OPENCODE.md" ] && pass "instructions path keeps the space" || fail "instructions: $(json_get "$CFG" instructions.0)"
 [ "$(json_get "$CFG" mcp.servers.beads.type)" = "local" ] && pass "mcp.servers.beads.type is local" || fail "mcp.servers.beads.type: $(json_get "$CFG" mcp.servers.beads.type)"
-[ "$(json_get "$CFG" mcp.servers.beads.command)" = "[\"node\",\"$TW/.opencode/mcp/beads-mcp-server.ts\"]" ] && [ -f "$(json_get "$CFG" mcp.servers.beads.command.1)" ] && pass "mcp.servers.beads.command is node + the absolute server path" || fail "command: $(json_get "$CFG" mcp.servers.beads.command)"
+[ "$(json_get "$CFG" mcp.servers.beads.command)" = "[\"node\",\"$TW/.opencode/mcp/beads-mcp-server.mjs\"]" ] && [ -f "$(json_get "$CFG" mcp.servers.beads.command.1)" ] && pass "mcp.servers.beads.command is node + the absolute server path" || fail "command: $(json_get "$CFG" mcp.servers.beads.command)"
 [ "$(json_get "$CFG" mcp.servers.beads.enabled)" = "true" ] && pass "mcp.servers.beads.enabled is true" || fail "enabled: $(json_get "$CFG" mcp.servers.beads.enabled)"
 [ "$(json_get "$CFG" mcp.beads)" = "<undefined>" ] && [ "$(json_get "$CFG" mcp)" = "{\"servers\":$(json_get "$CFG" mcp.servers)}" ] && pass "only the mcp.servers nesting is used" || fail "mcp shape: $(json_get "$CFG" mcp)"
 grep -q '{file:' "$CFG" && fail "no {file: reference" || pass "no {file: reference"
@@ -321,8 +321,14 @@ inst --from "$TW"
 # instructions present, beads entry missing
 printf '{\n  "instructions": ["%s/.opencode/OPENCODE.md"]\n}\n' "$TW" > "$CFG"; before="$(sha < "$CFG")"
 inst --from "$TW"
-[ "$(sha < "$CFG")" = "$before" ] && has '"beads"' && has '"servers"' && has "$TW/.opencode/mcp/beads-mcp-server.ts" && pass "only the beads entry missing: beads snippet printed, config untouched" || fail "beads snippet missing"
+[ "$(sha < "$CFG")" = "$before" ] && has '"beads"' && has '"servers"' && has "$TW/.opencode/mcp/beads-mcp-server.mjs" && pass "only the beads entry missing: beads snippet printed, config untouched" || fail "beads snippet missing"
 has '"instructions"' && fail "only the beads entry missing: no instructions snippet" || pass "only the beads entry missing: no instructions snippet"
+# a config written before the server became plain JavaScript still names the .ts file
+printf '{\n  "instructions": ["%s/.opencode/OPENCODE.md"],\n  "mcp": { "servers": { "beads": { "type": "local", "command": ["node", "%s/.opencode/mcp/beads-mcp-server.ts"], "enabled": true } } }\n}\n' "$TW" "$TW" > "$CFG"; before="$(sha < "$CFG")"
+inst --from "$TW"
+[ "$RC" = "0" ] && [ "$(sha < "$CFG")" = "$before" ] && pass "config naming the old .ts server: exit 0, config untouched" || fail "old .ts server: rc=$RC or config changed"
+has "$TW/.opencode/mcp/beads-mcp-server.ts" && has "$TW/.opencode/mcp/beads-mcp-server.mjs" && has "no longer exists" && pass "config naming the old .ts server: told to change the path to the .mjs file" || fail "old .ts server: no rename hint: $(printf '%s\n' "$OUT" | grep -i 'beads' | head -3)"
+has 'Add this entry' && fail "config naming the old .ts server: no add-an-entry snippet" || pass "config naming the old .ts server: no add-an-entry snippet"
 # foreign config, both missing
 printf '{ "theme": "mine" }\n' > "$CFG"
 inst --from "$TW"
@@ -371,7 +377,7 @@ if [ -f "$ROOT/.opencode/session/metaswarm-session.js" ]; then
 else
   [ ! -e "$OC/plugins/metaswarm-session.js" ] && pass "plugin absent from the repository: not linked" || fail "plugin absent from the repository: not linked"
 fi
-if [ -f "$ROOT/.opencode/mcp/beads-mcp-server.ts" ]; then
+if [ -f "$ROOT/.opencode/mcp/beads-mcp-server.mjs" ]; then
   [ "$(json_get "$OC/opencode.json" mcp.servers.beads.type)" = "local" ] && pass "MCP server present in the repository: configured" || fail "MCP server present in the repository: configured"
 else
   [ "$(json_get "$OC/opencode.json" mcp)" = "<undefined>" ] && pass "MCP server absent from the repository: no mcp key" || fail "MCP server absent from the repository: no mcp key"
@@ -395,7 +401,7 @@ ok "skill links resolve into the clone" links_into "$OC/skills" "$CL/skills"
 ok "command links resolve into the clone" links_into "$OC/commands" "$CL/commands"
 [ "$(readlink "$OC/plugins/metaswarm-session.js")" = "$CL/.opencode/session/metaswarm-session.js" ] && pass "plugin link resolves into the clone" || fail "plugin link"
 [ "$(names "$OC/agents")" = "$(names "$CL/agents")" ] && pass "agents generated from the clone" || fail "agents generated from the clone"
-[ "$(json_get "$OC/opencode.json" instructions.0)" = "$CL/.opencode/OPENCODE.md" ] && [ "$(json_get "$OC/opencode.json" mcp.servers.beads.command.1)" = "$CL/.opencode/mcp/beads-mcp-server.ts" ] && pass "config points into the clone" || fail "config points into the clone"
+[ "$(json_get "$OC/opencode.json" instructions.0)" = "$CL/.opencode/OPENCODE.md" ] && [ "$(json_get "$OC/opencode.json" mcp.servers.beads.command.1)" = "$CL/.opencode/mcp/beads-mcp-server.mjs" ] && pass "config points into the clone" || fail "config points into the clone"
 has "PLUGIN_ROOT='$CL'" && pass "scoped function uses the clone path" || fail "scoped function uses the clone path"
 [ -z "$(git -C "$CL" status --porcelain)" ] && pass "the clone's work tree stays clean" || fail "clone dirty: $(git -C "$CL" status --porcelain | head -3 | tr '\n' ' ')"
 ln -s "$TMP_BASE/e$N" "$OC/skills/my-own"       # a user link that must survive everything below

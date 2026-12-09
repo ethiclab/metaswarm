@@ -7,8 +7,9 @@
  * MCP client.
  *
  * No npm packages: the protocol is implemented directly over newline-delimited
- * JSON-RPC on stdio, and Node.js >= 22.18 runs this .ts file as it is (types are
- * stripped, so only erasable TypeScript syntax may be used here).
+ * JSON-RPC on stdio, in plain JavaScript, so any maintained Node.js runs this file
+ * as it is (it is checked on Node.js 18). OpenCode starts it with whichever `node`
+ * is first on PATH in the shell it was launched from.
  *
  * It lives in the metaswarm checkout and is shared by every project:
  * .opencode/install.sh writes this entry into the global opencode.json, with the
@@ -18,7 +19,7 @@
  *     "servers": {
  *       "beads": {
  *         "type": "local",
- *         "command": ["node", "<checkout>/.opencode/mcp/beads-mcp-server.ts"],
+ *         "command": ["node", "<checkout>/.opencode/mcp/beads-mcp-server.mjs"],
  *         "enabled": true
  *       }
  *     }
@@ -49,7 +50,7 @@ const BD_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 const KNOWLEDGE_MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 // Looked up on every call, not once: /setup creates .beads while the server runs.
-function projectRoot(): string {
+function projectRoot() {
   let dir = START_DIR;
   for (;;) {
     if (existsSync(join(dir, ".beads"))) return dir;
@@ -59,7 +60,7 @@ function projectRoot(): string {
   }
 }
 
-function timeoutFor(args: string[]): number {
+function timeoutFor(args) {
   const override = Number(process.env.BEADS_MCP_TIMEOUT_MS);
   if (Number.isFinite(override) && override > 0) return override;
   return args[0] === "dolt" ? BD_SYNC_TIMEOUT_MS : BD_TIMEOUT_MS;
@@ -70,45 +71,10 @@ const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 const JSONRPC = "2.0";
 
 // =============================================================================
-// Types
-// =============================================================================
-
-// One line of .beads/knowledge/*.jsonl. Only `type` is relied on here.
-interface KnowledgeEntry {
-  type?: string;
-  [key: string]: unknown;
-}
-
-interface RpcMessage {
-  jsonrpc: string;
-  id?: number | string | null;
-  method?: string;
-  params?: Record<string, unknown>;
-}
-
-interface ToolSpec {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-}
-
-interface ResourceSpec {
-  uri: string;
-  name: string;
-  description: string;
-  mimeType: string;
-}
-
-type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
-type DispatchOk = { result: unknown };
-type DispatchErr = { error: { code: number; message: string } };
-type DispatchOutcome = DispatchOk | DispatchErr;
-
-// =============================================================================
 // BEADS CLI wrapper (no shell: execFileSync avoids quoting/injection issues)
 // =============================================================================
 
-function findBeadsBinary(): string | null {
+function findBeadsBinary() {
   const fromPath = (process.env.PATH || "")
     .split(delimiter)
     .filter(Boolean)
@@ -127,7 +93,7 @@ function findBeadsBinary(): string | null {
 // Run bd in the project root and return its stdout. No shell is involved and bd
 // gets no stdin (the server's stdin is the protocol stream). Throws, with what bd
 // printed, when bd is missing, exits non-zero, runs too long or prints too much.
-function runBeads(args: string[]): string {
+function runBeads(args) {
   const bdCmd = findBeadsBinary();
   if (!bdCmd) throw new Error("bd binary not found in PATH; install beads to use this tool");
 
@@ -143,7 +109,7 @@ function runBeads(args: string[]): string {
       maxBuffer: BD_MAX_OUTPUT_BYTES,
     }).trim();
   } catch (e) {
-    const err = e as { code?: string; status?: number | null; signal?: string | null; stdout?: string; stderr?: string; message?: string };
+    const err = e;
     if (err.code === "ETIMEDOUT") throw new Error(`${label} timed out after ${Math.round(timeout / 1000)} s and was stopped`);
     if (err.code === "ENOBUFS") throw new Error(`${label} printed too much output (more than ${BD_MAX_OUTPUT_BYTES} bytes) and was stopped`);
     const stdout = (err.stdout || "").toString().trim();
@@ -154,7 +120,7 @@ function runBeads(args: string[]): string {
 }
 
 // bd's output, re-indented when it is JSON and as printed otherwise.
-function pretty(output: string): string {
+function pretty(output) {
   try {
     return JSON.stringify(JSON.parse(output), null, 2);
   } catch {
@@ -165,8 +131,8 @@ function pretty(output: string): string {
 // Up to `maxBytes` of a regular file as text, or null. A FIFO, a device or a
 // directory (also behind a symlink) is refused before it is opened, so this never
 // blocks; a longer file is cut after its last complete line.
-function readBounded(path: string, maxBytes: number): string | null {
-  let fd: number | undefined;
+function readBounded(path, maxBytes) {
+  let fd;
   try {
     const st = statSync(path);
     if (!st.isFile()) return null;
@@ -200,22 +166,22 @@ function readBounded(path: string, maxBytes: number): string | null {
 // The metaswarm knowledge base is a set of JSONL files in the project, not
 // something bd stores: read it directly. `type` is matched against each entry's
 // own "type" field, not the file name. Lines that are not JSON objects are skipped.
-function knowledgeList(type?: string): KnowledgeEntry[] {
+function knowledgeList(type) {
   const dir = join(projectRoot(), ".beads", "knowledge");
-  let files: string[] = [];
+  let files = [];
   try {
     files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort();
   } catch {
     return [];
   }
-  const entries: KnowledgeEntry[] = [];
+  const entries = [];
   for (const file of files) {
     const text = readBounded(join(dir, file), KNOWLEDGE_MAX_FILE_BYTES);
     if (text === null) continue;
     for (const line of text.split("\n")) {
       if (!line.trim()) continue;
       try {
-        const entry = JSON.parse(line) as KnowledgeEntry;
+        const entry = JSON.parse(line);
         if (entry && typeof entry === "object" && !Array.isArray(entry) && (!type || entry.type === type)) entries.push(entry);
       } catch {
         /* not a JSON line: skip */
@@ -229,7 +195,7 @@ function knowledgeList(type?: string): KnowledgeEntry[] {
 // Tools & resources catalog
 // =============================================================================
 
-const TOOLS: ToolSpec[] = [
+const TOOLS = [
   {
     name: "bd_ready",
     description: "Find available work items (issues ready to be claimed)",
@@ -271,7 +237,7 @@ const TOOLS: ToolSpec[] = [
   },
 ];
 
-const RESOURCES: ResourceSpec[] = [
+const RESOURCES = [
   {
     uri: "beads://issues/ready",
     name: "Available Issues",
@@ -298,15 +264,15 @@ const RESOURCES: ResourceSpec[] = [
   },
 ];
 
-function textResult(text: string): ToolResult {
+function textResult(text) {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(text: string): ToolResult {
+function errorResult(text) {
   return { content: [{ type: "text", text }], isError: true };
 }
 
-function callTool(name: string, args: Record<string, unknown>): ToolResult {
+function callTool(name, args) {
   if (!TOOLS.some((tool) => tool.name === name)) {
     throw Object.assign(new Error(`Unknown tool: ${name}`), { rpcCode: -32602 });
   }
@@ -335,12 +301,12 @@ function callTool(name: string, args: Record<string, unknown>): ToolResult {
     }
   } catch (e) {
     // A failing bd is a tool result the model can read, not a protocol error.
-    return errorResult((e as Error).message || String(e));
+    return errorResult(e.message || String(e));
   }
 }
 
-function readResource(uri: string): { contents: Array<{ uri: string; mimeType: string; text: string }> } {
-  let text: string;
+function readResource(uri) {
+  let text;
   if (uri === "beads://issues/ready") text = pretty(runBeads(["ready", "--json"]) || "[]");
   else if (uri === "beads://knowledge/patterns") text = JSON.stringify(knowledgeList("pattern"), null, 2);
   else if (uri === "beads://knowledge/gotchas") text = JSON.stringify(knowledgeList("gotcha"), null, 2);
@@ -354,7 +320,7 @@ function readResource(uri: string): { contents: Array<{ uri: string; mimeType: s
 // JSON-RPC dispatch
 // =============================================================================
 
-async function dispatch(method: string, params: Record<string, unknown>): Promise<DispatchOutcome> {
+async function dispatch(method, params) {
   try {
     switch (method) {
       case "initialize":
@@ -371,7 +337,7 @@ async function dispatch(method: string, params: Record<string, unknown>): Promis
         return { result: { tools: TOOLS } };
       case "tools/call":
         return {
-          result: callTool(String(params.name ?? ""), (params.arguments ?? {}) as Record<string, unknown>),
+          result: callTool(String(params.name ?? ""), (params.arguments ?? {})),
         };
       case "resources/list":
         return { result: { resources: RESOURCES } };
@@ -384,12 +350,12 @@ async function dispatch(method: string, params: Record<string, unknown>): Promis
         return { error: { code: -32601, message: `Method not found: ${method}` } };
     }
   } catch (e) {
-    const err = e as Error & { rpcCode?: number };
+    const err = e;
     return { error: { code: err.rpcCode ?? -32603, message: err.message || String(e) } };
   }
 }
 
-function send(payload: Record<string, unknown>): void {
+function send(payload) {
   process.stdout.write(JSON.stringify(payload) + "\n");
 }
 
@@ -397,14 +363,14 @@ function send(payload: Record<string, unknown>): void {
 // Stdio transport (newline-delimited JSON-RPC)
 // =============================================================================
 
-function start(): void {
+function start() {
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
-  rl.on("line", (line: string) => {
+  rl.on("line", (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
 
-    let parsed: unknown;
+    let parsed;
     try {
       parsed = JSON.parse(trimmed);
     } catch {
@@ -416,7 +382,7 @@ function start(): void {
       send({ jsonrpc: JSONRPC, id: null, error: { code: -32600, message: "Invalid Request" } });
       return;
     }
-    const msg = parsed as RpcMessage;
+    const msg = parsed;
 
     // No method: a response from the client, not a request. Nothing to answer.
     if (typeof msg.method !== "string" || !msg.method) return;

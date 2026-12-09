@@ -134,6 +134,7 @@ unlink_ours() {
 LINKED=0
 SKIPPED=0
 BAD_CONFIG=""
+BAD_CONFIG_NOTE=""
 # link_one <source> <target>: never replaces anything
 link_one() {
   if [ -L "$2" ] || [ -e "$2" ]; then
@@ -247,7 +248,7 @@ JS
 
 configure() {
   local oc="$1" clone="$2" phys="$3"
-  local inst="$clone/.opencode/OPENCODE.md" srv="$clone/.opencode/mcp/beads-mcp-server.ts"
+  local inst="$clone/.opencode/OPENCODE.md" srv="$clone/.opencode/mcp/beads-mcp-server.mjs"
   local cfg="$oc/opencode.json" cfgc="$oc/opencode.jsonc" have_srv=0 tmp existing f why
   [ -f "$srv" ] && have_srv=1
 
@@ -294,7 +295,19 @@ configure() {
     echo ""
     echo "    \"instructions\": [$(json_str "$inst")]"
   fi
-  if [ "$have_srv" = 1 ] && ! config_has "$srv" "$cfg" "$cfgc" && ! config_has "$phys/.opencode/mcp/beads-mcp-server.ts" "$cfg" "$cfgc"; then
+  # Until the server became plain JavaScript it was beads-mcp-server.ts.
+  local old_srv="${srv%.mjs}.ts" old_phys="$phys/.opencode/mcp/beads-mcp-server.ts" named=""
+  if [ "$have_srv" = 1 ]; then
+    if config_has "$old_srv" "$cfg" "$cfgc"; then named="$old_srv"; elif config_has "$old_phys" "$cfg" "$cfgc"; then named="$old_phys"; fi
+  fi
+  if [ -n "$named" ]; then
+    echo ""
+    warn "$existing starts the BEADS MCP server from a file that no longer exists:"
+    warn "  $named"
+    warn "Change that path to end in .mjs:"
+    warn "  ${named%.ts}.mjs"
+    BAD_CONFIG_NOTE="$existing names the old BEADS server file (see the warning above): change .ts to .mjs"
+  elif [ "$have_srv" = 1 ] && ! config_has "$srv" "$cfg" "$cfgc" && ! config_has "$phys/.opencode/mcp/beads-mcp-server.mjs" "$cfg" "$cfgc"; then
     echo ""
     say "$existing does not start the BEADS MCP server. Add this entry to it"
     say "(or add \"beads\" to the \"mcp\" \"servers\" object it already has):"
@@ -358,6 +371,9 @@ install() {
     say "Finished with errors (see above)."
     echo ""
     exit 1
+  fi
+  if [ -n "$BAD_CONFIG_NOTE" ]; then
+    say "$BAD_CONFIG_NOTE"
   fi
   if [ -n "$BAD_CONFIG" ]; then
     say "$BAD_CONFIG is not valid (see the warning above): OpenCode ignores it until it is fixed"

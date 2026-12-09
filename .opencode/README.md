@@ -12,7 +12,7 @@ Once per machine. The installer clones metaswarm into `~/.config/opencode/metasw
 
 To update, run the same `curl` command again. Do not run the clone's own `install.sh` to update: it is the previous version of the installer.
 
-The BEADS MCP server needs `node` 22.18 or newer on `PATH`, and `bd` for its tools.
+The BEADS MCP server needs `node` 18 or newer on `PATH`, and `bd` for its tools.
 
 Then, in a project, start OpenCode and run `/setup`.
 
@@ -26,6 +26,6 @@ Full guide (update, switching checkouts, old-layout migration, removal, what was
 | `OPENCODE.md` | Instructions loaded into every OpenCode session through the `instructions` config entry |
 | `lib/generate-agents.sh` | Renders `agents/*.md` as OpenCode subagents; called by the installer |
 | `plugins/metaswarm-session.js` | Session plugin, linked into `<opencode dir>/plugins/`. Hands the project's `.beads/` state to a compaction where OpenCode offers a hook for it |
-| `mcp/beads-mcp-server.ts` | BEADS MCP server, started by the `mcp.servers.beads` config entry as `node <file>` |
+| `mcp/beads-mcp-server.mjs` | BEADS MCP server, started by the `mcp.servers.beads` config entry as `node <file>` |
 
 The live check against real OpenCode binaries is `tests/opencode/test-opencode-live.sh`.

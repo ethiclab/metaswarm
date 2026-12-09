@@ -6,7 +6,7 @@ This is a fork distribution: the repository `ethiclab/metaswarm`, whose default 
 
 ## Install
 
-Once per machine. Needs `git` and `bash`. Two more things are needed for the BEADS MCP server (see [The BEADS MCP server](#the-beads-mcp-server)): `node` 22.18 or newer on `PATH`, and `bd`.
+Once per machine. Needs `git` and `bash`. Two more things are needed for the BEADS MCP server (see [The BEADS MCP server](#the-beads-mcp-server)): `node` 18 or newer on `PATH`, and `bd`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ethiclab/metaswarm/opencode/.opencode/install.sh | bash
@@ -53,9 +53,10 @@ Do not export `PLUGIN_ROOT` in your profile instead. Claude Code and Codex read 
 
 ### The BEADS MCP server
 
-`mcp.servers.beads` starts the clone's `.opencode/mcp/beads-mcp-server.ts` with `node`. It gives the agent tools for the project's metaswarm knowledge base and for its `bd` issues.
+`mcp.servers.beads` starts the clone's `.opencode/mcp/beads-mcp-server.mjs` with `node`. It gives the agent tools for the project's metaswarm knowledge base and for its `bd` issues.
 
-- `node` on `PATH` must be 22.18 or newer. That is the first version that runs a `.ts` file as it is. With an older `node` the server cannot start.
+- `node` on `PATH` must be 18 or newer. The server is plain JavaScript with no packages to install. OpenCode starts it with the `node` of the shell it was launched from, so a project that pins an older Node can still stop it: `opencode api GET /api/mcp` (2.x) or `opencode mcp list` (1.x) shows the server and its error.
+- Until December 2026 the server was `beads-mcp-server.ts` and needed `node` 22.18. If your config still names that file, the installer tells you: change the path to end in `.mjs`.
 - `bd` must be installed for the tools that call it. Without it those tools return an error that says so.
 - The server finds the project by walking up from the directory OpenCode was started in to the nearest directory that holds `.beads`. If there is none, it uses the start directory.
 
