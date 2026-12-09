@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 TOOL="$REPO_ROOT/bin/metaswarm-agents.sh"
 FIXTURE="$SCRIPT_DIR/fixtures/models.yaml"
-ROLES="design-reviewer plan-reviewer researcher planner coder adversarial-reviewer pr-shepherd-agent knowledge-curator-agent"
+ROLES="design-reviewer plan-reviewer codebase-researcher deep-researcher deep-researcher-second citation-checker researcher planner mechanical-coder coder supercoder debugger security-coder adversarial-reviewer pr-shepherd-agent knowledge-curator-agent"
 VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO_ROOT/.claude-plugin/plugin.json" | head -1)"
 PASS=0
 FAIL=0
@@ -80,7 +80,7 @@ check "second generate exits 0" "$RC"
 diff -r "$P/.claude/agents" "$TMP_BASE/snap$N" >/dev/null && pass "output byte-identical" || fail "output byte-identical"
 
 echo "Test 3: defaults and overrides"
-[ "$(sed -n 's/^model: //p' "$(agent_file researcher)")" = "$(plugin_model researcher)" ] && pass "missing role gets plugin default" || fail "missing role gets plugin default"
+[ "$(sed -n 's/^model: //p' "$(agent_file codebase-researcher)")" = "$(plugin_model codebase-researcher)" ] && pass "missing role gets plugin default" || fail "missing role gets plugin default"
 grep -q '^model: opus$' "$(agent_file design-reviewer)" && pass "reviewer set to opus is opus" || fail "reviewer set to opus is opus"
 grep -q '^model: claude-opus-4-5$' "$(agent_file plan-reviewer)" && pass "full model id accepted" || fail "full model id accepted"
 
@@ -181,8 +181,8 @@ left="$(ls "$P/.claude/agents" | tr '\n' ' ')"
 
 echo "Test 11: resolve_role_model is sourceable"
 new_proj
-got="$(cd "$P" && CLAUDE_PLUGIN_ROOT="$REPO_ROOT" bash -c ". '$TOOL'; resolve_role_model design-reviewer codex; resolve_role_model coder claude; resolve_role_model researcher claude; resolve_role_model researcher codex")"
-[ "$got" = "$(printf 'gpt-5.3-codex\nhaiku\n%s\n' "$(plugin_model researcher)")" ] && pass "resolves config, then plugin default, empty for unset codex" || fail "resolve_role_model: $got"
+got="$(cd "$P" && CLAUDE_PLUGIN_ROOT="$REPO_ROOT" bash -c ". '$TOOL'; resolve_role_model design-reviewer codex; resolve_role_model coder claude; resolve_role_model codebase-researcher claude; resolve_role_model codebase-researcher codex")"
+[ "$got" = "$(printf 'gpt-5.3-codex\nhaiku\n%s\n' "$(plugin_model codebase-researcher)")" ] && pass "resolves config, then plugin default, empty for unset codex" || fail "resolve_role_model: $got"
 
 echo "Test 12: check flags a same-named user-authored file (same verdict as generate)"
 new_proj
@@ -371,7 +371,7 @@ echo "Test 24: clean --host opencode removes only header-bearing files"
 run generate
 run clean --host opencode
 [ "$RC" = "0" ] && [ "$(oc_left)" = "my-own.md planner.md " ] && pass "only generated opencode files removed" || fail "opencode clean: rc=$RC $(oc_left)"
-[ "$(count_agents)" = "8" ] && pass "clean --host opencode leaves .claude/agents alone" || fail "clean --host opencode touched .claude: $(count_agents)"
+[ "$(count_agents)" = "$(set -- $(sed -n 's/^ROLES="\(.*\)"$/\1/p' "$TOOL"); echo $#)" ] && pass "clean --host opencode leaves .claude/agents alone" || fail "clean --host opencode touched .claude: $(count_agents)"
 new_oc_proj
 run generate --host opencode
 rm "$P/.metaswarm/models.yaml"
@@ -428,7 +428,7 @@ run resolve coder opencode
 echo "Test 28: --host argument surface"
 new_oc_proj
 run generate --hostile
-[ "$RC" = "0" ] && [ "$(count_agents)" = "8" ] && [ ! -e "$P/.opencode" ] && pass "generate --hostile is an ignored extra arg (default generate runs)" || fail "generate --hostile: rc=$RC $OUT"
+[ "$RC" = "0" ] && [ "$(count_agents)" = "$(set -- $(sed -n 's/^ROLES="\(.*\)"$/\1/p' "$TOOL"); echo $#)" ] && [ ! -e "$P/.opencode" ] && pass "generate --hostile is an ignored extra arg (default generate runs)" || fail "generate --hostile: rc=$RC $OUT"
 run generate foo
 [ "$RC" = "0" ] && [ ! -e "$P/.opencode" ] && pass "generate foo still runs the default generate" || fail "generate foo: rc=$RC $OUT"
 usage_case() { local d="$1"; shift; run "$@"; [ "$RC" = "64" ] && [ ! -e "$P/.opencode" ] && pass "$d" || fail "$d: rc=$RC $OUT"; }
@@ -438,6 +438,45 @@ usage_case "--host without a value is a usage error" generate --host
 usage_case "extra argument with --host is a usage error" generate --host opencode extra
 usage_case "check --host opencode --force is a usage error" check --host opencode --force
 usage_case "clean --host opencode --force is a usage error" clean --force --host opencode
+echo "Test 18: npm package layout (no .claude-plugin/) takes the version from package.json"
+# The npm package ships bin/ and agents/ but not .claude-plugin/ (see "files" in package.json).
+PKG="$TMP_BASE/pkg"
+mkdir -p "$PKG/bin"
+cp "$TOOL" "$PKG/bin/"
+cp -R "$REPO_ROOT/agents" "$PKG/agents"
+printf '{\n  "name": "metaswarm",\n  "version": "7.8.9",\n  "dependencies": { "x": "1.0.0" }\n}\n' > "$PKG/package.json"
+# run_pkg <args...> in $P against the package layout; sets OUT and RC
+run_pkg() {
+  RC=0
+  OUT="$(cd "$P" && CLAUDE_PLUGIN_ROOT="$PKG" bash "$PKG/bin/metaswarm-agents.sh" "$@" 2>&1)" || RC=$?
+}
+new_proj
+run_pkg generate
+check "generate from a package layout exits 0" "$RC"
+case "$OUT" in *"No such file"*) fail "generate printed a missing-file error: $OUT" ;; *) pass "no missing-file error" ;; esac
+grep -q 'generated-by: metaswarm v7\.8\.9 ' "$(agent_file coder)" && pass "header carries the package.json version" || fail "header does not carry the package.json version"
+run_pkg check
+check "check from a package layout reports no drift" "$RC"
+# plugin.json wins when both exist
+mkdir -p "$PKG/.claude-plugin"
+printf '{ "name": "metaswarm", "version": "4.5.6" }\n' > "$PKG/.claude-plugin/plugin.json"
+new_proj
+run_pkg generate
+grep -q 'generated-by: metaswarm v4\.5\.6 ' "$(agent_file coder)" && pass "plugin.json version wins over package.json" || fail "plugin.json should win"
+# neither file: fail clearly instead of writing an empty version
+rm -f "$PKG/.claude-plugin/plugin.json" "$PKG/package.json"
+new_proj
+run_pkg generate
+[ "$RC" = "3" ] && pass "no version file exits 3" || fail "no version file rc=$RC"
+case "$OUT" in *"cannot read the metaswarm version"*) pass "no version file names the problem" ;; *) fail "no version message: $OUT" ;; esac
+[ ! -e "$(agent_file coder)" ] && pass "no version file writes nothing" || fail "wrote an agent with no version"
+# a package.json with no version must not make init_env fail for a caller that sources the script under set -e
+printf '{ "name": "metaswarm" }\n' > "$PKG/package.json"
+RC=0
+OUT="$(cd "$P" && CLAUDE_PLUGIN_ROOT="$PKG" bash -c "set -euo pipefail; . '$PKG/bin/metaswarm-agents.sh'; resolve_role_model coder claude; echo sourced-ok" 2>&1)" || RC=$?
+case "$RC:$OUT" in "0:"*sourced-ok) pass "sourced resolve works when no version can be read" ;; *) fail "sourced resolve rc=$RC out=$OUT" ;; esac
+run_pkg resolve coder claude
+check "resolve subcommand works when no version can be read" "$RC"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

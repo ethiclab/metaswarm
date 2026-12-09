@@ -66,15 +66,14 @@ Task Mode is the baseline coordination mechanism. It uses fire-and-forget `Task(
 ### Characteristics
 
 - Each subagent gets the complete context it needs in its spawn prompt
-- No persistent state between subagent invocations (cold start every time)
-- Sequential handoffs go through the orchestrator (researcher result fed into architect prompt)
+- No persistent state between subagent invocations (each one starts from its prompt; for coders this is intended, see below)
+- Sequential handoffs go through the orchestrator (the research report goes through the citation check and the context check, and the corrected findings are fed into the architect prompt)
 - Parallel work uses parallel `Task()` calls (e.g., design review panel)
 - This is the current behavior documented in all agent and skill files
 
 ### When Task Mode Is Sufficient
 
 Task Mode works well for most workflows. The overhead of cold starts only becomes significant when:
-- The same agent needs to work on multiple sequential units (e.g., a coder across work units)
 - Design reviews require multiple iteration cycles (6 reviewers x 3 iterations = 18 cold starts)
 - A PR shepherd needs to persist through a long CI/review lifecycle
 
@@ -87,9 +86,9 @@ Team Mode uses persistent teammates with context retention and direct inter-agen
 ### How It Works
 
 1. **Orchestrator creates a team** via `TeamCreate("{team-name}")`
-2. **Specialists join as named teammates** (e.g., `researcher` as `roleType("researcher")`, `architect` as `roleType("planner")`, `coder` as `roleType("coder")`, `shepherd` as `roleType("pr-shepherd-agent")`)
-3. **Teammates communicate directly** via `SendMessage` -- no orchestrator bottleneck for handoffs
-4. **Teammates retain context** across multiple work items within the same team session
+2. **Specialists join as named teammates** (e.g., `researcher` as `roleType("codebase-researcher")`, `architect` as `roleType("planner")`, `coder` as `roleType("coder")`, `shepherd` as `roleType("pr-shepherd-agent")`)
+3. **Teammates communicate directly** via `SendMessage` -- no orchestrator bottleneck for handoffs. Research reports are the exception: they go to the orchestrator, which runs the citation check and the context check and passes on the corrected findings (see [Research Selection](./research-selection.md))
+4. **Orchestrators, shepherds and reviewers-in-a-team retain context** across multiple work items within the same team session. Coders do not: every work unit and every review-fix round gets a fresh coder with a fix brief
 5. **Orchestrator coordinates** phase gates, conflict resolution, and shutdown
 6. **Graceful teardown** via `shutdown_request` to all teammates, then `TeamDelete`
 
@@ -97,8 +96,8 @@ Team Mode uses persistent teammates with context retention and direct inter-agen
 
 | Benefit                     | Description                                                                 |
 | --------------------------- | --------------------------------------------------------------------------- |
-| **No cold starts**          | Coder retains context from WU-001 when starting WU-002                     |
-| **Direct handoffs**         | Researcher sends findings directly to architect via `SendMessage`           |
+| **Fresh coders, full briefs** | Each work unit and review-fix round spawns a fresh coder; the brief carries the context (see below) |
+| **Direct handoffs**         | Teammates hand work to each other via `SendMessage` (research reports go through the orchestrator's checks first)           |
 | **Persistent PR shepherd**  | Stays alive through entire PR lifecycle without `run_in_background`         |
 | **Efficient review cycles** | Design reviewers retain context across iterations (saves N cold starts)     |
 | **Async coordination**      | Teammates send status updates without blocking the orchestrator             |
@@ -119,9 +118,9 @@ The Swarm Coordinator creates an initiative-level team and spawns Issue Orchestr
 The Issue Orchestrator creates an issue-level team and spawns specialist agents:
 
 1. `TeamCreate("issue-{number}")`
-2. Spawn specialists: `researcher` (`roleType("researcher")`), `architect` (`roleType("planner")`), `coder` (`roleType("coder")`), `shepherd` (`roleType("pr-shepherd-agent")`)
-3. Direct handoff: researcher completes, sends findings to `architect` directly
-4. Persistent coder: retains context across work units (no cold start between WU-001 and WU-002)
+2. Spawn specialists: `researcher` (`roleType("codebase-researcher")`, plus `roleType("deep-researcher")` and `roleType("deep-researcher-second")` for a user-facing feature, a new major capability or another design that matters, or `roleType("deep-researcher")` alone for a small or low-stakes design; see [Research Selection](./research-selection.md)), `architect` (`roleType("planner")`), `coder` (`roleType("coder")`), `shepherd` (`roleType("pr-shepherd-agent")`)
+3. Research handoff: the researchers send their reports to the orchestrator, which runs the citation check and the context check, applies the corrections, and sends the corrected findings to `architect`
+4. Coders are never persistent: each work unit and each review-fix round spawns a FRESH coder of the tier the rubric picks, with a complete fix brief that carries what context used to carry (see [Coder Selection](./coder-selection.md)). The cold start is deliberate, not a cost to avoid: resumed coders accumulate context (one reached about 950k tokens over 7 rounds), and the agent that wrote a bug is the one most anchored on it
 5. Persistent shepherd: stays alive through the PR lifecycle, sends async status updates
 6. Graceful shutdown: `shutdown_request` to all teammates, then `TeamDelete`
 
@@ -245,22 +244,31 @@ Every `Task()` spawn names a role type instead of the generic built-in agent typ
 
 The `metaswarm-<role>` project files are generated by `/setup` and `/update` from `.metaswarm/models.yaml`. If the orchestrator misses this rule, the spawn falls back to the plugin default (`metaswarm:<role>`), which already carries the correct model. It degrades to the plugin defaults rather than breaking.
 
+Deprecated alias: the `researcher` role type resolves as `codebase-researcher` for one release. Its agent file is a thin pointer to `codebase-researcher`, and `roles.researcher` in `.metaswarm/models.yaml` still sets the model when `roles.codebase-researcher` is not set. New spawn sites name `codebase-researcher`. An agent spawned as `researcher` starts its report with a DEPRECATED line that says what to rename.
+
 ### Roster
 
 | Role | Phase | Default model |
 |---|---|---|
 | `design-reviewer` | design review gate (role in prompt: PM, Architect, Designer, Security, UX, CTO) | opus |
 | `plan-reviewer` | plan review gate (role in prompt: Feasibility, Completeness, Scope & Alignment) | opus |
-| `researcher` | research | sonnet |
+| `codebase-researcher` | research: code facts with file:line citations; also the context check of a research report (see [Research Selection](./research-selection.md)) | sonnet |
+| `deep-researcher` | research for designs of user-facing features and new major capabilities (see [Research Selection](./research-selection.md)) | fable |
+| `deep-researcher-second` | research: the second arm of dual-arm deep research, same brief on a second model (see [Research Selection](./research-selection.md)) | opus |
+| `citation-checker` | citation check of a research report before its findings are used (orchestrator step) | haiku |
 | `planner` | plan / decompose | opus |
-| `coder` | IMPLEMENT | sonnet |
+| `mechanical-coder` | IMPLEMENT (small, fully specified, behaviour-preserving edits only; see [Coder Selection](./coder-selection.md)) | haiku |
+| `coder` | IMPLEMENT (default tier) | sonnet |
+| `supercoder` | IMPLEMENT (particularly hard work units and coder escalation; see [Coder Selection](./coder-selection.md)) | opus |
+| `security-coder` | IMPLEMENT (security-critical work units; takes precedence over `supercoder`; see [Coder Selection](./coder-selection.md)) | fable |
+| `debugger` | root-cause investigation (never implements; see [Coder Selection](./coder-selection.md)) | fable |
 | `adversarial-reviewer` | ADVERSARIAL REVIEW (also code review and security audit) | opus |
 | `pr-shepherd-agent` | PR monitoring | sonnet |
 | `knowledge-curator-agent` | reflect | sonnet |
 | `issue-orchestrator` | orchestration | inherit |
 | `swarm-coordinator-agent` | orchestration | inherit |
 
-Team Mode teammates use the same role types (the `TeamCreate` member type is the role type). Adversarial reviewers are always fresh `Task()` instances in both modes, using the `adversarial-reviewer` type. A per-call `model` parameter still overrides the default (used for coder escalation).
+Team Mode teammates use the same role types (the `TeamCreate` member type is the role type). Adversarial reviewers are always fresh `Task()` instances in both modes, using the `adversarial-reviewer` type. Coder escalation re-spawns the `supercoder` role (the one definition of the Opus coder), not a per-call `model` override on `coder`; a per-call `model` parameter still overrides the default if a caller sets one.
 
 ---
 

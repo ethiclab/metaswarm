@@ -2,7 +2,7 @@
 
 ## Agents
 
-metaswarm provides 23 agents, each with a defined role in the software development lifecycle.
+metaswarm provides 31 agents, each with a defined role in the software development lifecycle.
 
 ### Orchestration Agents
 
@@ -15,7 +15,11 @@ metaswarm provides 23 agents, each with a defined role in the software developme
 
 | Agent | File | Role |
 |---|---|---|
-| **Researcher** | `agents/researcher.md` | Codebase exploration, pattern discovery, dependency analysis. Read-only; Sonnet by default. |
+| **Codebase Researcher** | `agents/codebase-researcher.md` | Codebase and prior-art-in-repo exploration with file:line citations; also the context check (SCOPE / ACTOR / TENSE / STRENGTH) of a research report after the citation check. Read-only; Sonnet by default (a brief may ask for Haiku for a narrow lookup). |
+| **Deep Researcher** | `agents/deep-researcher.md` | Design research for user-facing features and new major capabilities: Product, Design and Capability lenses, session-history search, web research, open questions with defaults (`rubrics/deep-research-rubric.md`). Read-only; Fable by default. |
+| **Citation Checker** | `agents/citation-checker.md` | Mechanical check of every citation in a research report (MATCH / NEAR / WRONG / COUNT / UNREACHABLE); an orchestrator step before findings are used. Read-only; Haiku by default. |
+| **Deep Researcher (second arm)** | `agents/deep-researcher-second.md` | Second arm of dual-arm deep research (the default for designs that matter): same brief and rubric as Deep Researcher, on Opus by default. Read-only. |
+| **Researcher (deprecated alias)** | `agents/researcher.md` | Deprecated alias for Codebase Researcher, kept for one release. |
 | **Planner** | `agents/planner.md` | Plan and decompose into work units. Opus by default; can write plan files. |
 | **Design Reviewer** | `agents/design-reviewer.md` | Design review gate reviewer; role (PM, Architect, Designer, Security, UX Reviewer, CTO) passed in the prompt. Opus, read-only. |
 | **Plan Reviewer** | `agents/plan-reviewer.md` | Plan review gate reviewer (Feasibility, Completeness, Scope & Alignment). Opus, read-only. |
@@ -31,7 +35,13 @@ metaswarm provides 23 agents, each with a defined role in the software developme
 | Agent | File | Role |
 |---|---|---|
 | **Coder** | `agents/coder.md` | TDD implementation (RED-GREEN-REFACTOR). 100% coverage required. |
+| **Mechanical Coder** | `agents/mechanical-coder.md` | Haiku. Small, fully specified, behaviour-preserving edits only (test expectations, fixtures, generated files, citations, comments, specified renames). Stops and reports "needs coder" if the brief needs a design decision or a production behaviour change. |
+| **Supercoder** | `agents/supercoder.md` | Opus. Particularly hard work units (security boundaries, concurrency, crypto or auth, cross-component protocols, fix-induced or repeated review blockers, coder escalation). Same TDD rules as Coder. |
+| **Security Coder** | `agents/security-coder.md` | Fable. Security-critical work units (trust boundaries, keys and signatures, tokens and secrets, auth, isolation, security fixes). Mutation-proves its rejection tests and is reviewed with `rubrics/security-implementation-rubric.md`. |
+| **Debugger** | `agents/debugger.md` | Fable. Root-cause investigation of tricky bugs (recurring, flaky, race, integrated-only, cross-component). Read-only on the repo, scratch-directory probes only; returns root cause with evidence, bug class, a structural test and a complete fix design for a coder. Never implements. |
 | **Test Automator** | `agents/test-automator-agent.md` | Test generation and coverage enforcement. |
+
+The orchestrator picks the tier with [`guides/coder-selection.md`](guides/coder-selection.md): `mechanical-coder` only when every mechanical condition holds, `supercoder` when any hard condition holds, `security-coder` when any security condition holds (it takes precedence over `supercoder`), otherwise `coder` (when unsure, `coder`). The `escalation.coder` keys in `.metaswarm/models.yaml` still work: after `escalation.coder.after_failures` failed VALIDATE attempts the orchestrator re-spawns a fresh `supercoder`, and `escalation.coder.claude` is its Claude model unless `roles.supercoder.claude` is set. Each review-fix round spawns a fresh coder with a complete fix brief; a coder is never resumed for a new round. See the rubric for when to use the `debugger` first. An existing project that sets `escalation.coder.claude` must run `/update` (or `/setup`) once so the project's `metaswarm-supercoder` agent is generated; until then the plugin's `supercoder` and its `opus` model are used.
 
 ### Review Agents
 
@@ -51,7 +61,7 @@ metaswarm provides 23 agents, each with a defined role in the software developme
 
 | Agent | File | Role |
 |---|---|---|
-| **Knowledge Curator** | `agents/knowledge-curator-agent.md` | Extracts learnings from PRs, updates knowledge base. |
+| **Knowledge Curator** | `agents/knowledge-curator-agent.md` | Extracts learnings at the end of a round of work (before the PR), returns proposed instruction changes for the parent to ask about, updates knowledge base. |
 | **Metrics** | `agents/metrics-agent.md` | Analytics collection, weekly reports. |
 | **Slack Coordinator** | `agents/slack-coordinator-agent.md` | Slack notifications and human communication. |
 | **SRE** | `agents/sre-agent.md` | Infrastructure monitoring, performance optimization. |
@@ -219,13 +229,14 @@ Prerequisites: `npx playwright install chromium`
 |---|---|
 | `/start-task <id>` | Begin a BEADS-tracked task with full workflow |
 | `/start` | Alias for `/start-task` |
+| `E` (just the letter) | Claude Code only: explains the next item the agent is waiting on you for (`YOU:` items in its `WAITING-ON:` line), one per press. See `guides/waiting-on.md` |
 | `/setup` | Interactive project setup — detects language, framework, test runner, and configures everything |
 | `/update` | Update metaswarm plugin to latest version |
 | `/metaswarm:status` | Run 12 diagnostic checks on your installation |
 | `/prime` | Load relevant knowledge before starting work |
 | `/review-design <path>` | Run the 6-agent Design Review Gate |
 | `/brainstorm` | Refine an idea before implementation |
-| `/self-reflect` | Extract learnings from recent PR reviews |
+| `/self-reflect` | Extract learnings from recent PR reviews, then the required instruction review (proposed CLAUDE.md, prompt and metaswarm changes, asked as one decision request) |
 | `/handoff` | Write a self-contained handoff doc so a fresh agent can resume the work |
 | `/pr-shepherd <pr>` | Monitor PR through to merge |
 | `/handle-pr-comments <pr>` | Address PR review feedback |
@@ -391,6 +402,8 @@ Quality standards used by review agents:
 | `test-coverage-rubric.md` | Test Automator | Coverage, edge cases, mock quality |
 | `external-tool-review-rubric.md` | Cross-model adversarial reviewers | Binary PASS/FAIL for cross-model review, file:line evidence |
 | `release-engineering-rubric.md` | Release Engineer | Safe delivery from merge through production verification |
+| `security-implementation-rubric.md` | Adversarial Reviewer (security-critical work units) | S1-S8: trust anchor, binding and replay, fail closed, one verification path, secrets, inverses, hostile inputs, tests that prove the mechanism |
+| `deep-research-rubric.md` | Deep Researcher (both arms); a judge comparing research reports | Product, Design and Capability lenses; session-history search, web research, assumptions and open questions, size estimate, challenge the brief; scoring checklist |
 
 ## Scripts
 
@@ -408,7 +421,7 @@ The full orchestration lifecycle:
 
 | Phase | Agent(s) | Output |
 |---|---|---|
-| 1. Research | Researcher | Codebase analysis, pattern inventory |
+| 1. Research | Codebase Researcher (+ both Deep Researcher arms for a new user-facing feature or capability), then Citation Checker and the context check on each report | Codebase analysis, pattern inventory, design research; findings corrected before planning |
 | 2. Planning | Architect | Implementation plan with tasks |
 | 2a. External Dependency Detection | Issue Orchestrator | Identifies API keys/credentials, prompts user |
 | 2b. Plan Validation | Issue Orchestrator | Pre-flight checklist (architecture, deps, API contracts, security, UI/UX) |
@@ -416,10 +429,11 @@ The full orchestration lifecycle:
 | 4. Work Unit Decomposition | Issue Orchestrator | Work units with DoD items, file scopes, dependency graph |
 | 5. Orchestrated Execution | Coder (or External Tool) + Orchestrator + Adversarial Reviewer (per unit) | IMPLEMENT → VALIDATE → ADVERSARIAL REVIEW → COMMIT loop (optionally delegates to Codex/Gemini) |
 | 6. Final Comprehensive Review | Issue Orchestrator | Cross-unit integration check, full test suite |
-| 7. PR Creation | Issue Orchestrator | GitHub PR |
-| 8. PR Shepherd | PR Shepherd | CI fixes, comment responses |
-| 9. Closure | Knowledge Curator | Knowledge base updates |
+| 7. Pre-PR Reflection | Issue Orchestrator (`/self-reflect`) | Knowledge base updates plus the required instruction review (decision request to the user); approved edits committed before the PR |
+| 8. PR Creation | Issue Orchestrator | GitHub PR |
+| 9. PR Shepherd | PR Shepherd | CI fixes, comment responses |
+| 10. Closure | Knowledge Curator (optional) | Post-merge follow-up only; no instruction changes |
 
 **Note**: For simple tasks without DoD items, phases 4-6 collapse into a linear implementation + code review flow. The orchestrated execution loop is only activated when the task has a written spec with enumerable DoD items.
 
-> **Removed in 0.14.0:** the old `-agent` variants of Coder, Researcher and Code Review, deprecated in 0.13.0. Use `coder`, `researcher` and `adversarial-reviewer`.
+> **Removed in 0.14.0:** the old `-agent` variants of Coder, Researcher and Code Review, deprecated in 0.13.0. Use `coder`, `codebase-researcher` (the `researcher` name is itself a deprecated alias now) and `adversarial-reviewer`.

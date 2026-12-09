@@ -134,6 +134,11 @@ echo '{"distribution":"plugin"}' > "$TEST_CWD/.metaswarm/project-profile.json"
 output=$(cd "$TEST_CWD" && bash "$HOOK_SCRIPT" 2>/dev/null || true)
 assert_json_valid "Output is valid JSON" "$output"
 assert_not_contains "No setup nudge" "$output" '/setup'
+assert_contains "Loads the WAITING-ON convention for the E shortcut" "$output" "WAITING-ON:"
+assert_contains "WAITING-ON line is shown only when new, changed or an hour old" "$output" "not been shown in the last hour"
+assert_contains "A resolved WAITING-ON item counts as a change, so the line is republished" "$output" "added, changed or removed"
+assert_contains "Hourly reminder only while items are still open" "$output" "items are still open and it has not been shown in the last hour"
+assert_contains "WAITING-ON: nothing is said once, never as an hourly reminder" "$output" "say WAITING-ON: nothing once"
 
 # --- Test 2b: Codex self-heal writes Codex files only ---
 echo "Test 2b: Codex self-heal is platform-aware"
@@ -494,6 +499,7 @@ echo "Test 9: hooks.json quotes \${CLAUDE_PLUGIN_ROOT}"
 SPACE_ROOT="$TMPDIR_BASE/plugin with space"
 mkdir -p "$SPACE_ROOT/hooks"
 cp "$HOOK_SCRIPT" "$SPACE_ROOT/hooks/session-start.sh"
+cp "$REPO_ROOT/hooks/explain-waiting.sh" "$SPACE_ROOT/hooks/explain-waiting.sh"
 TEST_CWD="$TMPDIR_BASE/test9"
 mkdir -p "$TEST_CWD"
 n9=0

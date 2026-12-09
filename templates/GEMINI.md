@@ -1,6 +1,6 @@
 # Project Instructions
 
-This project uses [metaswarm](https://github.com/dsifry/metaswarm), a multi-agent orchestration framework. It provides 23 agents, a 9-phase development workflow, and quality gates that enforce TDD, coverage thresholds, and spec-driven development.
+This project uses [metaswarm](https://github.com/dsifry/metaswarm), a multi-agent orchestration framework. It provides 31 agents, a 9-phase development workflow, and quality gates that enforce TDD, coverage thresholds, and spec-driven development.
 
 ## How to Work in This Project
 
@@ -31,7 +31,7 @@ This triggers the full orchestration pipeline: Research, Plan, Plan Review Gate,
 | `/metaswarm:prime` | Load relevant knowledge before starting |
 | `/metaswarm:review-design` | Trigger design review gate (6 reviewers) |
 | `/metaswarm:pr-shepherd` | Monitor a PR through to merge |
-| `/metaswarm:self-reflect` | Extract learnings after a PR merge |
+| `/metaswarm:self-reflect` | Extract learnings and review instructions at the end of every round of work, before the PR |
 | `/metaswarm:handle-pr-comments` | Handle PR review comments |
 | `/metaswarm:brainstorm` | Refine an idea before implementation |
 | `/metaswarm:create-issue` | Create a well-structured GitHub Issue |
@@ -67,6 +67,8 @@ These rules override any conflicting instructions. They ensure the full metaswar
 
 When brainstorming starts, load the `brainstorming-extension` skill at the start of brainstorming, not only after the commit. It supplies the assumption ledger, the confirmation rule and the Common misreadings checklist -- they apply to every brainstorming session regardless of size, before any design is presented or committed. In every session, never label your own proposal as a user decision, and restate an answer that changes the design and get it confirmed before relying on it.
 
+For a user-facing feature or a new major capability, it also runs research before options are presented: a `deep-researcher` (lenses chosen per the kind of work) alongside a `codebase-researcher`, then a `citation-checker` on each report whose findings feed the design.
+
 ### After a Project-Sized Design Doc Is Committed
 
 When brainstorming writes and commits a project-sized design doc (see the metaswarm plugin's `guides/workflow-enforcement.md`):
@@ -87,8 +89,8 @@ When writing-plans has written a plan, run the Plan Review Gate before writing-p
 
 ### Before Finishing a Development Branch
 
-1. **RUN `/metaswarm:self-reflect`** to capture learnings
-2. **COMMIT** the knowledge base updates
+1. **RUN `/metaswarm:self-reflect`** to capture learnings. Its instruction review is REQUIRED and never skipped: proposed changes to GEMINI.md, agent and skill prompts and metaswarm itself, asked as one decision request
+2. **COMMIT** the knowledge base updates and the approved instruction edits
 3. **THEN** proceed to PR creation
 
 ### Coverage Source of Truth
@@ -112,6 +114,7 @@ Block delivery only for a credible normal-usage failure, a missing or contradict
 - **Escalate to the human** -> the same critical/major finding recurs after a fix attempt for it, two reviewers rate the same finding blocker vs. non-blocker, or the safety cap of 10 rounds is hit. The options include clarifying the requirement.
 - **Overengineering signal** -> restate the DoD and re-classify each blocker against the policy; escalate if any still names a credible scenario, otherwise downgrade them to follow-ups and advance.
 - **Iterate** (fix, re-validate, fresh review) -> this round fixed a critical/major finding, or 2+ independent reviewers reported blockers.
+- **Asking the user** -> every request to the user to decide uses one format: lettered options (A, B, C) under numbered questions (reply `1 A 2 C`), each with its pros and cons, the recommended option marked, and why it is recommended (see Decision requests in `guides/delivery-scope.md` in the metaswarm plugin). Questions that only collect a fact are exempt.
 
 These rules apply in order, top to bottom (Clarify is checked before escalation, and escalation before iteration). A round that still has a blocker and matches none of them also iterates. If `bd` is unavailable, list follow-ups in a `### Follow-ups` section.
 

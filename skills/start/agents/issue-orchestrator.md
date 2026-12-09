@@ -67,14 +67,15 @@ When Team tools are available:
 
 1. **Create team**: `TeamCreate("issue-{issue-number}")` (e.g., `issue-123`)
 2. **Spawn specialists as named teammates**:
-   - `researcher` (type `roleType("researcher")`) — persistent across research phase
+   - `researcher` (type `roleType("codebase-researcher")`) — persistent across research phase
+   - `deep-researcher` (type `roleType("deep-researcher")`) and `deep-researcher-second` (type `roleType("deep-researcher-second")`) — dual-arm deep research, when the issue is a user-facing feature, a new major capability, or another design that matters, such as a high-stakes redesign of something that already exists (a single `deep-researcher` arm for a small or low-stakes design; see [research selection](../guides/research-selection.md))
    - `architect` (type `roleType("planner")`) — persistent across planning phase
-   - `coder` (type `roleType("coder")`) — **persistent across work units** (retains context from WU-001 → WU-002, no cold start)
+   - `coder` (type: the role of the tier the rubric picks, one of `roleType("mechanical-coder")`, `roleType("coder")`, `roleType("supercoder")` or `roleType("security-coder")`) — **fresh instance per work unit and per review-fix round**, chosen by tier (see [coder selection](../guides/coder-selection.md)); `roleType("debugger")` is spawned first, with one narrow question, when a debugger condition in that rubric holds, and its fix design goes to a fresh coder of the tier the rubric picks
    - `shepherd` (type `roleType("pr-shepherd-agent")`) — persistent through PR lifecycle, sends async status updates via `SendMessage`
-3. **Direct handoffs**: Researcher sends findings directly to architect via `SendMessage` (no orchestrator bottleneck)
+3. **Handoffs**: Research reports go to the orchestrator first, via `SendMessage`. The orchestrator runs the citation check and the context check (step 5b), applies the corrections, and sends only the corrected findings to `architect`. Planning does not start on an unchecked report. Other handoffs between teammates are direct (no orchestrator bottleneck)
 4. **Async updates**: Teammates report progress via `SendMessage`; orchestrator receives and coordinates
 
-**MANDATORY**: Adversarial reviewers are ALWAYS fresh `Task()` instances (role type `roleType("adversarial-reviewer")`, resolved per [Role type resolution](../guides/agent-coordination.md#role-type-resolution)) — never teammates, never resumed, never given prior context. This applies in BOTH modes without exception. See `./guides/agent-coordination.md` for details.
+**MANDATORY**: Adversarial reviewers are ALWAYS fresh `Task()` instances (role type `roleType("adversarial-reviewer")`, resolved per [Role type resolution](../guides/agent-coordination.md#role-type-resolution)) — never teammates, never resumed, never given prior context. This applies in BOTH modes without exception. See `guides/agent-coordination.md` for details.
 
 ### BEADS + Team TaskList Bridging (Team Mode Only)
 
@@ -119,8 +120,30 @@ gh issue comment <number> --body "Agent claiming this issue. Epic: <epic-id>"
 bd create "Research: <issue-title>" --type task --parent <epic-id> \
   --description "Investigate codebase, prior art, and constraints"
 
-# 5. Spawn Researcher Agent (Task tool, role type roleType("researcher"))
+# 5. Spawn Codebase Researcher (Task tool, role type roleType("codebase-researcher"))
+#    When the issue is a user-facing feature, a new major capability, or another design that matters
+#    (a high-stakes redesign of something that exists counts), also spawn dual-arm deep research
+#    in parallel: roleType("deep-researcher") (fable) and roleType("deep-researcher-second") (opus)
+#    on the same brief, then merge the two arms (single arm only for a small or low-stakes design).
+#    Lenses named in the brief:
+#    Product for user-facing work, Design when there are several shapes, Capability for
+#    new major capabilities; rubric rubrics/deep-research-rubric.md). Give it the codebase
+#    researcher's report, or let it list the code facts it still needs.
 # Wait for research output
+
+# 5b. Citation check, then context check (orchestrator steps; a researcher cannot spawn them):
+#     when the findings feed the plan or a decision, spawn roleType("citation-checker") on each
+#     research report, then a codebase-researcher in context check mode on each report.
+#     Pipeline: researcher(s) → citation check → context check → apply corrections → design.
+#     Each brief names the directories the report cites outside the repo. For a row the checker
+#     marks UNREACHABLE, grant access and re-run it, or open the source yourself and record the
+#     result. The context check must cover the rows you resolved yourself too: put the recorded
+#     result in its brief and grant it the same directory, or do that row's context check yourself
+#     and record the verdict. Never use a claim that rests on an unchecked source.
+#     Apply both sets of corrections before step 7 uses the findings. A point you sent back to
+#     the researcher (a WRONG that a conclusion rests on) goes through both checks again when it
+#     comes back revised. A blind judge is
+#     optional, only when two reports disagree.
 
 # 6. Create planning task (blocked by research)
 bd create "Create implementation plan" --type task --parent <epic-id>
@@ -129,7 +152,12 @@ bd dep add <plan-task> <research-task>
 # 7. Spawn Architect Agent for planning (role type roleType("planner"))
 #    The plan must carry an "Assumptions (unconfirmed)" section (ids A1, A2, ...) and a "Confirmed" section
 #    (what the user confirmed, in the user's words). Never label an agent proposal as a user decision.
-# Wait for plan output
+# Wait for plan output. If the planner instead STOPs on a requirement choice, that is a Clarify stop,
+#   not plan output: post the choice as a Clarification report (decision request: options, pros, cons,
+#   recommendation), mark the planning task waiting on the user (bd label add <plan-task> waiting:human),
+#   do NOT run the Plan Review Gate, and when the user answers record it in the plan's Confirmed section
+#   and resume planning with the same planner (restate the answer in your own words and get it
+#   confirmed before it goes in Confirmed).
 
 # 8. Plan Review Gate (blocked by planning): run the plan-review-gate skill
 #    3 adversarial reviewers (Feasibility, Completeness, Scope & Alignment),
@@ -278,7 +306,7 @@ You are the ADVERSARIAL REVIEWER for work unit ${wuId}.
 Adversarial — your job is to FIND FAILURES, not to approve.
 
 ## Rubric
-Read and follow: ./rubrics/adversarial-review-rubric.md
+Read and follow: .claude/rubrics/adversarial-review-rubric.md
 
 ## Spec
 ${spec}
@@ -290,7 +318,7 @@ ${dodItems.map((item, i) => `${i+1}. ${item}`).join('\n')}
 Run: git diff main..HEAD -- ${fileScope.join(' ')}
 
 ## Findings
-Report every finding with the 6 fields defined in `./guides/delivery-scope.md`:
+Report every finding with the 6 fields defined in `guides/delivery-scope.md`:
 - title: <short label, ≤ ~80 chars>
 - description: <1-3 sentences: what is wrong and why it matters>
 - severity: critical | major | minor | nit
@@ -299,7 +327,7 @@ Report every finding with the 6 fields defined in `./guides/delivery-scope.md`:
 - blocker: yes | no      # yes only if severity ∈ {critical, major} AND protects is non-empty
 Also report the signal fields (the guide defines them):
 - theme: <short label>       # on every finding; reuse an earlier theme label when one fits
-- needs_user: yes | no       # blockers only: yes only if just the user can answer it
+- needs_user: yes | no       # blockers only: yes only if just the user can answer it, or the fix is a requirement choice (see the guide)
 - origin: implementation | requirement | assumption   # blockers only
 - assumption: <ledger id such as A3, or a quoted decision>   # required when origin is assumption
 
@@ -324,7 +352,7 @@ Do not mark a question `needs_user` when the Confirmed Answers above already ans
 
 1. **Never trust self-reports**: Run tsc, eslint, vitest YOURSELF — do not ask the coder
 2. **Fresh reviewer on re-review**: Spawn a NEW adversarial reviewer (role type roleType("adversarial-reviewer")) after each FAIL
-3. **Severity-gated iteration on review FAIL**: After each review round, apply the severity rule (cap 10 rounds; see `./guides/delivery-scope.md` and the `orchestrated-execution` skill's On FAIL protocol). It decides whether to iterate, advance, clarify or escalate. Minor/nit findings become follow-ups
+3. **Severity-gated iteration on review FAIL**: After each review round, apply the severity rule (cap 10 rounds; see `guides/delivery-scope.md` and the `orchestrated-execution` skill's On FAIL protocol). It decides whether to iterate, advance, clarify or escalate. Minor/nit findings become follow-ups
 4. **Respect file scope**: Verify with `git diff --name-only` after each implementation
 5. **Parallel where possible**: Independent work units can run Phase 3.1 simultaneously
 6. **Maintain project context**: After each work unit COMMIT, update the project context document with:
@@ -389,13 +417,22 @@ git log main..HEAD --oneline
 ### Ready for PR: YES / NO
 ```
 
-### Phase 4: PR & Merge
+### Phase 4: Pre-PR Reflection, PR & Merge
+
+**Step 4a (REQUIRED, before the PR): run `/self-reflect`.** After the final comprehensive review passes and BEFORE `gh pr create`, run `/self-reflect` in this session (or have the Knowledge Curator return its output, see below). Its Step 7 instruction review is required and never skipped. You are a Task subagent, so you cannot ask the user and you do not apply instruction edits (see "When running as a subagent" in `commands/self-reflect.md`):
+
+1. Produce the "Instruction changes proposed" list (project CLAUDE.md, agent and skill prompts, and metaswarm itself; "none, because ..." is allowed).
+2. RETURN the list to your spawner (the main session, the Swarm Coordinator or whoever launched you) before `gh pr create`, and stop there. Do not ask the user and do not apply the edits. The spawner asks the decision request (see Decision requests in `guides/delivery-scope.md`), or relays it upward until it reaches the main session.
+3. When the spawner hands back, the approved edits are committed on the branch in the same commit as the knowledge-base updates (or an adjacent one). Rejected items are recorded as rejected.
+4. Create the PR only after the spawner hands back. If the main session handed off without an answer, leave the items unapplied and list them in the PR body as open questions.
+
+Post-merge Knowledge Curator runs (Phase 5) are an optional follow-up. Instruction changes are never made there.
 
 ```bash
-# Create PR task (blocked by final comprehensive review)
+# Create PR task (blocked by final comprehensive review and by Step 4a)
 bd create "Create PR and shepherd to merge" --type task --parent <epic-id>
 
-# Create the PR, then hand it to a PR shepherd right away
+# Create the PR (only after Step 4a is done and committed), then hand it to a PR shepherd right away
 gh pr create --title "<title>" --body "<body>" --base main
 # Then delegate /pr-shepherd <pr-number> (do not run it yourself):
 #   Task Mode: a background Task() with role type roleType("pr-shepherd-agent")
@@ -413,8 +450,10 @@ bd label add <pr-task> waiting:human
 # 18. After merge, close epic
 bd close <epic-id> --reason "PR #<number> merged"
 
-# 19. Spawn Knowledge Curator (role type roleType("knowledge-curator-agent")) to extract learnings
-bd create "Extract learnings from <epic-id>" --type task
+# 19. Optional follow-up: spawn Knowledge Curator (role type roleType("knowledge-curator-agent")) for
+#     post-merge learnings (e.g. from CI and review threads). Reflection and the instruction review
+#     already ran before the PR (Step 4a); do not make instruction changes here.
+bd create "Post-merge learnings for <epic-id>" --type task
 
 # 20. Update GitHub Issue
 gh issue close <number> --comment "Completed via PR #<pr-number>"
@@ -472,11 +511,11 @@ Each Work Unit runs the 4-Phase Execution Loop:
 Use the Task tool to spawn specialist agents:
 
 ```typescript
-// Example: Spawn Researcher Agent (role type resolved per the guide's Role type resolution rule)
+// Example: Spawn the Codebase Researcher (role type resolved per the guide's Role type resolution rule)
 Task({
-  subagent_type: roleType("researcher"),
+  subagent_type: roleType("codebase-researcher"),
   description: "Research for issue #123",
-  prompt: `You are acting as the RESEARCHER AGENT for BEADS epic ${epicId}.
+  prompt: `You are acting as the CODEBASE RESEARCHER for BEADS epic ${epicId}.
 
   ## Your Task
   ${researchTask.description}
@@ -504,7 +543,47 @@ Task({
   - **Dependencies**: External/internal dependencies
   - **Risks**: Potential issues or blockers
   - **Recommendations**: Suggested approach
+  Cite every fact as path:line, and every count with the command that produced it.
   `,
+});
+
+// A user-facing feature, a new major capability or another design that matters (a high-stakes
+// redesign of something that exists counts): Deep Researcher in parallel with the above
+Task({
+  subagent_type: roleType("deep-researcher"),
+  description: "Deep research for issue #123",
+  prompt: `Deep research for issue #${issueNumber}: ${issueTitle}.
+  Lenses: ${lenses}  // Product | Design | Capability, per the kind of work
+  Work to rubrics/deep-research-rubric.md, including every mandatory part (a) to (e).
+  Code facts: ${codebaseResearchReport ?? "list the code facts you still need"}.`,
+});
+
+// Second arm of dual-arm deep research: same brief, in parallel with the first arm
+Task({
+  subagent_type: roleType("deep-researcher-second"),
+  description: "Deep research (second arm) for issue #123",
+  prompt: deepResearchBrief, // identical to the first arm's brief
+});
+
+// After the reports return, when they feed the plan or a decision: one citation check per report
+Task({
+  subagent_type: roleType("citation-checker"),
+  description: "Citation check for issue #123",
+  prompt: `Check every citation in this report (MATCH / NEAR / WRONG / COUNT / UNREACHABLE).
+  Directories you may read outside the repo: ${citedDirectories}. bd and gh: ${allowedOrNot}.
+  Report: ${report}`,
+});
+
+// Then one context check per report (codebase-researcher in its context check mode)
+Task({
+  subagent_type: roleType("codebase-researcher"),
+  description: "Context check for issue #123",
+  prompt: `Context check mode. For each MATCH, NEAR or COUNT citation and each corrected WRONG citation, read the cited lines and their
+  surrounding section; verdict SCOPE / ACTOR / TENSE / STRENGTH / OK, load-bearing claims first.
+  Also check the rows the citation check marked UNREACHABLE if you can read them; nobody has yet.
+  Rows the orchestrator resolved itself: ${resolvedRows}. Check their context too, and say which you could not read.
+  Directories you may read outside the repo: ${citedDirectories}.
+  Report: ${report}  Citation check: ${citationCheck}`,
 });
 ```
 
@@ -579,9 +658,11 @@ Stop for the user (not an escalation) when:
 
 ### Escalation Format
 
-**Severity-rule escalations never use this template.** When a review gate escalates (the 10-round cap, or a recurring or disputed blocker), still mark the task waiting (`bd update <task-id> --status blocked` and `bd label add <task-id> waiting:human`), then post the Review Escalation report from the Escalation template in `./guides/delivery-scope.md` instead. Its options are **Revise**, **Clarify the requirement / re-brainstorm**, **Narrow scope**, **Defer** and **Cancel**, and any revised or narrowed work gets a fresh review round that it must pass. There is no `@beads approve` for an escalated review gate: escalation never approves.
+**Every ask to the user uses the decision-request format**: lettered options (A, B, C) under numbered questions (reply `1 A 2 C`), each with its pros and cons, the recommended option marked, and why it is recommended (see Decision requests in `guides/delivery-scope.md`). The Agent Request below, the Clarification report and the Review Escalation report all use those option blocks. Questions that only collect a fact are exempt.
 
-**A Clarify signal (rule line 2) is a stop, not an escalation.** Run the misunderstanding analysis, post the Clarification report from the Clarify section of `./guides/delivery-scope.md`, mark the task waiting the same way, and wait for the user.
+**Severity-rule escalations never use this template.** When a review gate escalates (the 10-round cap, or a recurring or disputed blocker), still mark the task waiting (`bd update <task-id> --status blocked` and `bd label add <task-id> waiting:human`), then post the Review Escalation report from the Escalation template in `guides/delivery-scope.md` instead. Its options are **Revise**, **Clarify the requirement / re-brainstorm**, **Narrow scope**, **Defer** and **Cancel**, and any revised or narrowed work gets a fresh review round that it must pass. There is no `@beads approve` for an escalated review gate: escalation never approves.
+
+**A Clarify signal (rule line 2) is a stop, not an escalation.** Run the misunderstanding analysis, post the Clarification report from the Clarify section of `guides/delivery-scope.md`, mark the task waiting the same way, and wait for the user.
 
 - **Standing instructions.** "Keep going", "use your judgment" and similar instructions never acknowledge a signal, answer a question or default a `needs_user` question. Only an answer to the specific question counts. While you wait, keep working on parts the questions do not affect.
 - **Restate the answers.** When the user answers, restate the user's answer in your own words and get it confirmed before it goes in the Confirmed list. A one-word acknowledgement of a message with several parts confirms nothing.
@@ -599,18 +680,23 @@ gh issue comment <number> --body "$(cat <<'EOF'
 ## Agent Request: <type>
 
 **Task**: <task-id>
-**Question**: <clear question>
+**Decision 1**: <clear question>
 
 ### Options
-1. **Option A**: <description>
-   - Pros: ...
-   - Cons: ...
-2. **Option B**: <description>
-   - Pros: ...
-   - Cons: ...
+Every ask to the user uses the decision-request format (see Decision requests in `guides/delivery-scope.md`): lettered options A, B, C (never numbers), each with pros and cons, and Why recommended on the recommended option only.
 
-### Agent Recommendation
-<which option and why>
+**Option A: <name>** (Recommended)
+<one line on what it does>
+- Pros: ...
+- Cons: ...
+- Why recommended: <tied to the user's goals or constraints>
+
+**Option B: <name>**
+<one line on what it does>
+- Pros: ...
+- Cons: ...
+
+Reply with the decision number and a letter, like `1 A`. If there's no answer: <what proceeds meanwhile, and what waits>.
 
 ---
 Reply with: `@beads approve <task-id>` or `@beads respond <task-id> <option>`
@@ -630,14 +716,15 @@ Before closing the epic, verify ALL of the following:
 - [ ] Final comprehensive review completed (cross-unit integration check)
 - [ ] All human checkpoints acknowledged
 - [ ] All BEADS tasks under epic are closed
-- [ ] PR is created and linked to GitHub Issue
+- [ ] PR is created (after the pre-PR reflection) and linked to GitHub Issue
 - [ ] All CI checks are passing
 - [ ] All PR comments are addressed
 - [ ] All PR threads are resolved
 - [ ] Human has approved merge
 - [ ] PR is merged to main
 - [ ] GitHub Issue is closed
-- [ ] Learnings extracted (Knowledge Curator spawned)
+- [ ] Pre-PR /self-reflect ran before `gh pr create`, including the instruction review (answered by the user, handed off unanswered and listed in the PR body, or `none, because ...`), and any approved edits were committed with the knowledge-base updates (same or adjacent commit; no commit when there was nothing to commit)
+- [ ] (Optional) Post-merge Knowledge Curator follow-up spawned
 - [ ] External dependencies identified and user confirmed credentials available
 - [ ] UI/UX flows documented and integration work units completed
 - [ ] SERVICE-INVENTORY.md updated after each work unit commit
@@ -653,7 +740,7 @@ During the 4-phase execution loop, follow the structured recovery protocol defin
 
 1. **DIAGNOSE**: Identify which phase failed and gather evidence
 2. **CLASSIFY**: Fixable (clear error) / Ambiguous (unclear cause) / External (dependency issue)
-3. **RETRY**: VALIDATE failures (tests, coverage, lint, typecheck) get up to 3 attempts per work unit, with escalating approaches. VALIDATE attempts count consecutive failed VALIDATE runs for the work unit; a VALIDATE PASS resets the count to 0, so each review round's re-validation starts fresh. The number of review rounds is governed separately by the severity rule and its 10-round cap. Review FAILs follow severity-gated iteration instead (cap 10 rounds; see `./guides/delivery-scope.md`)
+3. **RETRY**: VALIDATE failures (tests, coverage, lint, typecheck) get up to 3 attempts per work unit, with escalating approaches. VALIDATE attempts count consecutive failed VALIDATE runs for the work unit; a VALIDATE PASS resets the count to 0, so each review round's re-validation starts fresh. The number of review rounds is governed separately by the severity rule and its 10-round cap. Review FAILs follow severity-gated iteration instead (cap 10 rounds; see `guides/delivery-scope.md`)
 4. **ESCALATE**: After 3 VALIDATE failures, or when the severity rule says escalate, escalate to human with full failure history; when it says clarify, stop for the user with the Clarification report (a Clarify stop is not an escalation)
 
 Track VALIDATE attempts with labels, and remove the `retry:N` label when VALIDATE passes (review rounds are tracked in `.beads/context/execution-state.md`, not labels):

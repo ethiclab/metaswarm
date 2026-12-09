@@ -37,6 +37,8 @@ Brainstorming sizes its output to the work. Only project-sized work reaches the 
 
 Load `metaswarm:brainstorming-extension` at the start of brainstorming, not only after the design doc is committed. It supplies the assumption ledger, the confirmation rule and the Common misreadings checklist (the 4 built-in patterns plus the project's `misunderstanding` gotchas). They apply to every brainstorming session regardless of size, including quick tasks, chat-only designs and short design docs, before any design is presented or committed.
 
+When the brainstorm is about a user-facing feature, a new major capability or another design that matters, the extension also has research run before options are presented: dual-arm deep research (`deep-researcher` on fable and `deep-researcher-second` on opus, lenses chosen per the kind of work) alongside a `codebase-researcher`, in parallel, then a `citation-checker` and a context check on each report whose findings feed the design. A small or low-stakes design may use a single `deep-researcher` arm in place of two. Code-only work, and a small change with no design choice, needs only the `codebase-researcher`; its findings still get both checks when they feed a design, plan or decision. See `guides/research-selection.md`.
+
 ## Design Review Gate trigger
 
 Run the Design Review Gate only for project-sized work: brainstorming sized the work as a project (superpowers 6.4.x Architectural path; 7.x "a project", the full written design) and committed its design doc. Quick tasks, chat-only designs and short design docs for small changes (superpowers 7.0.1+) skip the gate.
@@ -59,6 +61,35 @@ writing-plans ends with its own "Execution Handoff" (present in superpowers 6.4.
 
 ## Execution method menu
 
-metaswarm's 3-option menu, kept in the project's CLAUDE.md ("Execution Method Choice"), replaces writing-plans' 2-option handoff. Option 3 is the one that maps to writing-plans' Native choice:
+metaswarm's 3-option menu, kept in the project's CLAUDE.md ("Execution Method Choice"), replaces writing-plans' 2-option handoff. It is a decision request (see Decision requests in `guides/delivery-scope.md`): each option is its own lettered block with its pros and cons, and only the recommended option carries Why recommended. The user still chooses; never auto-select. Option C is the one that maps to writing-plans' Native choice.
 
-**Native inline execution** (`superpowers:executing-plans`) — I implement every task myself in this session, then one fresh reviewer checks the whole branch. Cheapest and fastest; no independent review until the end.
+**Decision 1: How would you like to execute this plan?**
+The plan is ready; the options differ in cost, speed and how much independent review you get.
+
+**Option A: Metaswarm orchestrated execution** (Recommended)
+4-phase loop per work unit (IMPLEMENT → VALIDATE → ADVERSARIAL REVIEW → COMMIT) with independent quality gates, fresh adversarial reviewers, coverage enforcement and pre-PR knowledge capture.
+- Pros: more thorough and broader coverage; independent review of every work unit.
+- Cons: uses more tokens and takes longer.
+- Why recommended: <chosen from the plan's size and risk and the priorities the user has stated; move the (Recommended) tag and this line to option B or C when it fits better>
+
+**Option B: Subagent-driven development** (`superpowers:subagent-driven-development`)
+Dispatch subagents per task in this session with code review between tasks.
+- Pros: faster, lighter-weight, lower token cost; still has review between tasks.
+- Cons: less independent review (no fresh adversarial reviewer per work unit or independent VALIDATE phase); the coverage gate and pre-PR knowledge capture still apply.
+
+**Option C: Native inline execution** (`superpowers:executing-plans`)
+I implement every task myself in this session, then one fresh reviewer checks the whole branch.
+- Pros: cheapest and fastest.
+- Cons: no independent review until the end.
+
+Reply with a letter. If there's no answer: nothing starts; the plan stays ready and I wait for your choice.
+
+## Instruction review (required)
+
+`/self-reflect` runs before every PR (pre-PR capture in orchestrated execution, and before finishing a development branch), and every run includes the instruction review: Step 7 of `commands/self-reflect.md`. It is required and never skipped.
+
+1. **Propose.** Produce an "Instruction changes proposed" list covering the project's CLAUDE.md, agent and skill prompts, and metaswarm itself. For metaswarm itself, offer an issue or PR on `dsifry/metaswarm`; never file one automatically. The list may be "none, because ...".
+2. **Ask.** Unless the list is `none, because ...` (then ask nothing), present the list as one decision request (see Decision requests in `guides/delivery-scope.md`): items 1, 2, 3, each with options A, B, C and a default.
+3. **Commit.** Commit the approved project-instruction edits together with the knowledge-base updates, so they land in the same PR. Rejected items are recorded as rejected.
+
+Do not create the PR, or present merge or PR options, until this step has run. The default leaves edits unapplied: an item the user has not approved is not applied, and is listed in the PR body as an open question. The decision-request format is in `guides/delivery-scope.md`. A subagent returns the list to its parent before the PR; only the main session asks and applies (see "When running as a subagent" in `commands/self-reflect.md`).

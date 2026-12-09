@@ -43,7 +43,9 @@ bd doctor         # Check system health
 | Agent                     | Role                           | Spawned When                       |
 | ------------------------- | ------------------------------ | ---------------------------------- |
 | **Issue Orchestrator**    | Main coordinator per Issue     | Issue receives `agent-ready` label |
-| **Researcher Agent**      | Codebase exploration           | Orchestrator creates research task |
+| **Codebase Researcher**   | Code facts with file:line citations; context check of research reports | Orchestrator creates research task |
+| **Deep Researcher** (two arms) | Design research on two models, merged | New user-facing feature or capability |
+| **Citation Checker**      | Checks every citation in a research report | After each research report, before planning |
 | **Architect Agent**       | Implementation planning        | Research complete                  |
 | **Product Manager Agent** | Use case & user benefit review | Design review gate (parallel)      |
 | **Designer Agent**        | UX/API design review           | Design review gate (parallel)      |
@@ -93,6 +95,8 @@ Project-Sized Design Doc Committed
 ### Triggering the Design Review Gate
 
 Load the `brainstorming-extension` skill at the start of brainstorming, not only after the commit: its assumption ledger, confirmation rule and Common misreadings checklist apply to every brainstorming session regardless of size, before any design is presented or committed.
+
+For a user-facing feature or a new major capability, the extension's "Research before options" step spawns dual-arm deep research (`deep-researcher` and `deep-researcher-second`, lenses chosen per the kind of work) alongside a `codebase-researcher` before options are presented, then a `citation-checker` and a context check on each report that feeds the design (see [`./guides/research-selection.md`](./guides/research-selection.md)).
 
 The gate is automatically triggered when brainstorming writes and commits a project-sized design doc (see [`./guides/workflow-enforcement.md`](./guides/workflow-enforcement.md)):
 
@@ -273,7 +277,8 @@ GitHub Issue #123 (agent-ready label)
         ▼
 ┌─────────────────────────────────────┐
 │       Research Phase                 │
-│  Researcher Agent explores codebase  │
+│  Codebase Researcher explores code;  │
+│  citation + context checks follow    │
 └─────────────────────────────────────┘
         │
         ▼
@@ -347,6 +352,13 @@ GitHub Issue #123 (agent-ready label)
         │
         ▼
 ┌─────────────────────────────────────┐
+│   Pre-PR /self-reflect (required     │
+│   instruction review, one decision   │
+│   request, edits in the same commit) │
+└─────────────────────────────────────┘
+        │
+        ▼
+┌─────────────────────────────────────┐
 │   PR Creation                        │
 │   gh pr create                       │
 │   → then /pr-shepherd <pr-number>    │
@@ -373,7 +385,8 @@ GitHub Issue #123 (agent-ready label)
         │
         ▼
 ┌─────────────────────────────────────┐
-│       Close Epic & Extract Learnings │
+│   Close Epic (optional post-merge    │
+│   learnings follow-up)               │
 └─────────────────────────────────────┘
 ```
 
@@ -400,11 +413,12 @@ If the CI check is stale: `gh workflow run gtg.yml -f pr_number=<PR_NUMBER>`
 
 Every PR gets the same cycle, however it was created:
 
-1. **Create the PR** with `gh pr create` and a proper title/body
-2. **Start pr-shepherd** right away with `/pr-shepherd <pr-number>`
-3. **PR Shepherd monitors**: CI status, review comments, thread resolution
-4. **Auto-fixes**: Lint, type errors, test failures in your code
-5. **Reports when ready**: All CI green, all threads resolved
+1. **Run `/self-reflect` first**, with its required instruction review. In a subagent, return the "Instruction changes proposed" list to the parent before the PR; the main session asks and commits the approved edits
+2. **Create the PR** with `gh pr create` and a proper title/body
+3. **Start pr-shepherd** right away with `/pr-shepherd <pr-number>`
+4. **PR Shepherd monitors**: CI status, review comments, thread resolution
+5. **Auto-fixes**: Lint, type errors, test failures in your code
+6. **Reports when ready**: All CI green, all threads resolved
 
 ---
 
@@ -522,9 +536,12 @@ Your task:
 - GitHub Issue: #123
 - Begin the orchestration workflow
 
-Follow the workflow phases exactly as specified.`,
+Follow the workflow phases exactly as specified.
+- Before gh pr create, RETURN the "Instruction changes proposed" list from /self-reflect Step 7 and stop. Do not ask the user and do not apply instruction edits.`,
 });
 ```
+
+**Handling the return**: the Issue Orchestrator is a subagent and cannot ask the user. When it returns the "Instruction changes proposed" list, the main session asks it as one decision request (see Decision requests in `guides/delivery-scope.md`), unless the list is `none, because ...`, which needs no instruction question. If the orchestrator also returned candidate learnings, still run `/self-reflect` Step 4 approval and Step 5 storage and commit them inside that orchestrator's worktree (`git -C <worktree-path> ...`, on its branch) before PR creation. If you are yourself a subagent, relay the list upward until it reaches the main session. Then commit the approved edits with the knowledge-base updates inside that orchestrator's worktree (`git -C <worktree-path> ...`, on its branch), and resume or message the orchestrator so it creates the PR. If the main session must hand off without an answer, the items stay unapplied and are listed in the PR body as open questions.
 
 ---
 
@@ -541,6 +558,8 @@ Follow the workflow phases exactly as specified.`,
 
 ### How to Escalate
 
+**Every ask to the user uses the decision-request format**: lettered options (A, B, C) under numbered questions (reply `1 A 2 C`), each with its pros and cons, the recommended option marked, and why it is recommended (see Decision requests in `./guides/delivery-scope.md`). The Agent Request below, the Clarification report and the Review Escalation report all use those option blocks. Questions that only collect a fact are exempt.
+
 **Severity-rule escalations never use this template.** When a review gate escalates (the 10-round cap, or a recurring or disputed blocker), still mark the task waiting (`bd update <task-id> --status blocked` and `bd label add <task-id> waiting:human`), then post the Review Escalation report from the Escalation template in `./guides/delivery-scope.md` instead. Its options are **Revise**, **Clarify the requirement / re-brainstorm**, **Narrow scope**, **Defer** and **Cancel**, and any revised or narrowed work gets a fresh review round that it must pass. A Clarify signal (rule line 2) uses the Clarification report from the Clarify section of the same guide instead: run the misunderstanding analysis first, then wait for the user's answer. "Keep going" never defaults a `needs_user` question. There is no `@beads approve` for an escalated review gate: escalation never approves, and a Clarification never approves either.
 
 For triggers 1-4:
@@ -555,14 +574,23 @@ gh issue comment <number> --body "$(cat <<'EOF'
 ## 🤖 Agent Request: <type>
 
 **Task**: <task-id>
-**Question**: <clear question>
+**Decision 1**: <clear question>
 
 ### Options
-1. **Option A**: <description>
-2. **Option B**: <description>
+Every ask to the user uses the decision-request format (see Decision requests in `./guides/delivery-scope.md`): lettered options A, B, C (never numbers), each with pros and cons, and Why recommended on the recommended option only.
 
-### Agent Recommendation
-<recommendation>
+**Option A: <name>** (Recommended)
+<one line on what it does>
+- Pros: ...
+- Cons: ...
+- Why recommended: <tied to the user's goals or constraints>
+
+**Option B: <name>**
+<one line on what it does>
+- Pros: ...
+- Cons: ...
+
+Reply with the decision number and a letter, like `1 A`. If there's no answer: <what proceeds meanwhile, and what waits>.
 
 ---
 Reply: `@beads approve <task-id>` or `@beads respond <task-id> <option>`
@@ -597,18 +625,48 @@ Every `subagent_type` below is a role type resolved per [Role type resolution](.
 ### Sequential Spawning
 
 ```typescript
-// Spawn Researcher first
-const researchResult = await Task({
-  subagent_type: roleType("researcher"),
-  description: "Research for issue #123",
-  prompt: researcherPrompt,
-});
+// A new user-facing feature: the Codebase Researcher and both deep-research arms, in parallel
+// (code-only work needs only the Codebase Researcher; a small design may use one deep arm)
+const reports = await Promise.all([
+  Task({
+    subagent_type: roleType("codebase-researcher"),
+    description: "Research for issue #123",
+    prompt: researcherPrompt,
+  }),
+  Task({
+    subagent_type: roleType("deep-researcher"),
+    description: "Deep research for issue #123",
+    prompt: deepBrief,
+  }),
+  Task({
+    subagent_type: roleType("deep-researcher-second"),
+    description: "Deep research (second arm) for issue #123",
+    prompt: deepBrief,
+  }),
+]);
 
-// Then spawn Architect with research output
+// The research feeds the plan, so check every report first: citation check, then context check
+const corrected = [];
+for (const report of reports) {
+  const citationCheck = await Task({
+    subagent_type: roleType("citation-checker"),
+    description: "Citation check for issue #123",
+    prompt: citationBrief + report, // names the directories the report cites outside the repo
+  });
+  const contextCheck = await Task({
+    subagent_type: roleType("codebase-researcher"),
+    description: "Context check for issue #123",
+    prompt: contextCheckBrief + report + citationCheck,
+  });
+  corrected.push(applyCorrections(report, citationCheck, contextCheck)); // the orchestrator does this
+}
+const correctedFindings = merge(corrected); // the corrected reports are merged into one set of findings
+
+// Then spawn the Architect with the corrected findings, never the raw report
 const planResult = await Task({
   subagent_type: roleType("planner"),
   description: "Planning for issue #123",
-  prompt: architectPrompt + researchResult,
+  prompt: architectPrompt + correctedFindings,
 });
 ```
 
@@ -661,7 +719,7 @@ After compaction or in a new session with an active plan: if bd is installed, `b
 
 ### After Completing Work
 
-Run self-reflection to extract learnings:
+Run self-reflection to extract learnings. Its instruction review (proposed changes to CLAUDE.md, agent and skill prompts, and metaswarm itself, asked as one decision request) is required and never skipped, and approved edits are committed with the knowledge base updates:
 
 ```bash
 # Fetch recent PR comments (metaswarm-specific GitHub integration)
@@ -671,7 +729,7 @@ GITHUB_TOKEN=$(gh auth token) npx tsx scripts/beads-fetch-pr-comments.ts --days 
 /self-reflect
 ```
 
-Or spawn Knowledge Curator agent:
+Or spawn Knowledge Curator agent. It runs before the PR, stores nothing, and RETURNS its candidate learnings with the "Instruction changes proposed" list from the `/self-reflect` Step 7 instruction review. A Task subagent cannot ask the user, so before the PR the parent session approves the candidates (`/self-reflect` Step 4), stores the approved ones (Step 5) and the parent session asks the instruction decision request (none for a `none, because ...` list), and commits the stored learnings with the approved edits:
 
 ```typescript
 Task({
@@ -686,7 +744,9 @@ Then analyze:
 - What gotchas were discovered?
 - What should future agents know?
 
-Use the knowledge capture service to store learnings.`,
+Do not store anything yourself: RETURN the candidate learnings to the parent session, which approves them (/self-reflect Step 4), stores the approved ones (Step 5) and commits them.
+
+Then run the /self-reflect Step 7 instruction review and RETURN the "Instruction changes proposed" list with the candidates. Do not ask the user and do not apply any instruction change; the parent session does both.`,
 });
 ```
 
@@ -795,7 +855,10 @@ skills/start/                   # This skill (main orchestration)
 ├── SKILL.md                    # This file
 ├── agents/                     # Agent definitions
 │   ├── issue-orchestrator.md   # Main coordinator (runs 4-phase loop)
-│   ├── researcher.md     # Codebase exploration
+│   ├── codebase-researcher.md # Codebase exploration (file:line facts)
+│   ├── deep-researcher.md  # Design research (lenses, history, web)
+│   ├── citation-checker.md # Mechanical citation check of research reports
+│   ├── researcher.md       # Deprecated alias for codebase-researcher
 │   ├── architect-agent.md      # Implementation planning
 │   ├── product-manager-agent.md # Use case & user benefit review
 │   ├── designer-agent.md       # UX/API design review

@@ -76,9 +76,9 @@ skip() { echo "  SKIP: $1"; }
 
 # The exact numbers of metaswarm agents, linked commands and skills. They are written
 # here and nowhere else; the tree must agree with them.
-EXPECT_AGENTS=23
+EXPECT_AGENTS=31
 EXPECT_COMMANDS=12
-EXPECT_SKILLS=14
+EXPECT_SKILLS=15
 EXCLUDED="metaswarm-setup.md metaswarm-update-version.md update.md start.md"
 START_TIMEOUT=120    # the first start of a binary in a new HOME can be slow
 CALL_TIMEOUT=60

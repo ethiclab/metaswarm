@@ -1,6 +1,6 @@
 # metaswarm
 
-Multi-agent orchestration framework for software development. 23 agents, 14 skills, quality gates, TDD enforcement.
+Multi-agent orchestration framework for software development. 31 agents, 15 skills, quality gates, TDD enforcement.
 
 ## Getting Started
 
@@ -14,7 +14,7 @@ Run `/metaswarm:start-task` to begin tracked work, or `/metaswarm:setup` to conf
 | `/metaswarm:prime` | Load relevant knowledge before starting |
 | `/metaswarm:review-design` | Trigger design review gate (6 reviewers) |
 | `/metaswarm:pr-shepherd` | Monitor a PR through to merge |
-| `/metaswarm:self-reflect` | Extract learnings after a PR merge |
+| `/metaswarm:self-reflect` | Extract learnings and review instructions at the end of every round of work, before the PR |
 | `/metaswarm:handle-pr-comments` | Handle PR review comments |
 | `/metaswarm:brainstorm` | Refine an idea before implementation |
 | `/metaswarm:create-issue` | Create a well-structured GitHub Issue |
@@ -35,7 +35,7 @@ This runs the full orchestration pipeline: Research -> Plan -> Plan Review Gate 
 - **Assumptions** -> never label your own proposal as a user decision, and restate an answer that changes the design and get it confirmed before relying on it.
 - **After a project-sized design doc is committed** -> MUST run `/metaswarm:review-design` before planning (see the metaswarm plugin's `guides/workflow-enforcement.md`)
 - **After the plan is written** -> MUST run Plan Review Gate before writing-plans presents the plan (see the metaswarm plugin's `guides/workflow-enforcement.md`)
-- **Before finishing branch** -> MUST run `/metaswarm:self-reflect` before PR
+- **Before finishing branch** -> MUST run `/metaswarm:self-reflect` before PR (its instruction review is required, never skipped; approved edits are committed with the knowledge base updates)
 - **Coverage** -> `.coverage-thresholds.json` is the single source of truth. BLOCKING gate.
 - **TDD is mandatory** -> Write tests first, watch them fail, then implement
 
@@ -55,6 +55,7 @@ Block delivery only for a credible normal-usage failure, a missing or contradict
 - **Escalate to the human** -> the same critical/major finding recurs after a fix attempt for it, two reviewers rate the same finding blocker vs. non-blocker, or the safety cap of 10 rounds is hit. The options include clarifying the requirement.
 - **Overengineering signal** -> restate the DoD and re-classify each blocker against the policy; escalate if any still names a credible scenario, otherwise downgrade them to follow-ups and advance.
 - **Iterate** (fix, re-validate, fresh review) -> this round fixed a critical/major finding, or 2+ independent reviewers reported blockers.
+- **Asking the user** -> every request to the user to decide uses one format: lettered options (A, B, C) under numbered questions (reply `1 A 2 C`), each with its pros and cons, the recommended option marked, and why it is recommended (see Decision requests in `guides/delivery-scope.md`). Questions that only collect a fact are exempt.
 
 These rules apply in order, top to bottom (Clarify is checked before escalation, and escalation before iteration). A round that still has a blocker and matches none of them also iterates. If `bd` is unavailable, list follow-ups in a `### Follow-ups` section.
 
@@ -71,7 +72,7 @@ See `skills/start/references/platform-adaptation.md` for the full cross-platform
 
 ## Role types on this host
 
-Spawn sites name a phase role through `roleType` (see `guides/agent-coordination.md`). Roster: `design-reviewer`, `plan-reviewer`, `adversarial-reviewer`, `planner`, `researcher`, `coder`, `pr-shepherd-agent`, `knowledge-curator-agent`, `issue-orchestrator`, `swarm-coordinator-agent`.
+Spawn sites name a phase role through `roleType` (see `guides/agent-coordination.md`). Roster: `design-reviewer`, `plan-reviewer`, `adversarial-reviewer`, `planner`, `codebase-researcher`, `deep-researcher`, `deep-researcher-second`, `citation-checker`, `mechanical-coder`, `coder`, `supercoder`, `debugger`, `security-coder`, `pr-shepherd-agent`, `knowledge-curator-agent`, `issue-orchestrator`, `swarm-coordinator-agent`. `researcher` is a deprecated alias of `codebase-researcher` for one release.
 
 | Role | Host mechanism | Model source |
 |---|---|---|

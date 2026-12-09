@@ -144,6 +144,10 @@ case "$METASWARM_PLATFORM" in
     ;;
 esac
 
+if [ "$METASWARM_PLATFORM" = "claude" ]; then
+  context_parts+=("While work is in progress, end a turn with a WAITING-ON: line only when it says something new: an item is added, changed or removed since it was last shown (a new YOU: item shows at once; a resolved one counts as removed), or items are still open and it has not been shown in the last hour. It lists items the human must act on first, each prefixed YOU:, then your own background work. If none are left, say WAITING-ON: nothing once (convention: guides/waiting-on.md in the metaswarm plugin). The user can type just E to have YOU: items explained one by one.")
+fi
+
 if [ "$new_project" = true ]; then
   context_parts+=("Metaswarm is installed but this project hasn't been set up yet. Run \`${setup_cmd}\` to configure it, or \`${start_cmd}\` to begin working.")
 fi

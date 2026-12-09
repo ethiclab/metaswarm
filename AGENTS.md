@@ -1,6 +1,6 @@
 # Agent Instructions
 
-This project is **metaswarm** — a multi-agent orchestration framework for Claude Code, Gemini CLI, and Codex CLI. It provides 23 agents, 14 orchestration skills, quality gates, and TDD enforcement.
+This project is **metaswarm** — a multi-agent orchestration framework for Claude Code, Gemini CLI, and Codex CLI. It provides 31 agents, 15 orchestration skills, quality gates, and TDD enforcement.
 
 ## Quick Reference
 
@@ -18,6 +18,7 @@ Codex discovers skills by their SKILL.md `name` field. Invoke with `$name` synta
 | `$handling-pr-comments` | Handle PR review comments |
 | `$create-issue` | Create a well-structured GitHub Issue |
 | `$status` | Run diagnostic checks |
+| `$self-reflect` | Extract learnings and review instructions at the end of every round of work, before the PR |
 
 ## BEADS Issue Tracking
 
@@ -63,6 +64,7 @@ bd close <id>         # Complete work
 - **Assumptions** -> never label your own proposal as a user decision, and restate an answer that changes the design and get it confirmed before relying on it.
 - **After a project-sized design doc is committed** -> MUST run `$design-review-gate` before planning (see the metaswarm plugin's `guides/workflow-enforcement.md`)
 - **After the plan is written** -> MUST run `$plan-review-gate` before writing-plans presents the plan (see the metaswarm plugin's `guides/workflow-enforcement.md`)
+- **Before finishing a branch** -> MUST run `$self-reflect` (its instruction review is required, never skipped: proposed changes to AGENTS.md, agent and skill prompts and metaswarm itself, asked as one decision request) and commit knowledge base updates and approved instruction edits before PR creation. A subagent RETURNS the "Instruction changes proposed" list to its parent before the PR; only the main session asks and applies
 - **TDD is mandatory** -> Write tests first, watch them fail, then implement
 - **Coverage** -> `.coverage-thresholds.json` is the single source of truth. BLOCKING gate.
 - **NEVER** use `--no-verify` on git commits
@@ -79,6 +81,7 @@ Block delivery only for a credible normal-usage failure, a missing or contradict
 - **Escalate to the human** -> the same critical/major finding recurs after a fix attempt for it, two reviewers rate the same finding blocker vs. non-blocker, or the safety cap of 10 rounds is hit. The options include clarifying the requirement.
 - **Overengineering signal** -> restate the DoD and re-classify each blocker against the policy; escalate if any still names a credible scenario, otherwise downgrade them to follow-ups and advance.
 - **Iterate** (fix, re-validate, fresh review) -> this round fixed a critical/major finding, or 2+ independent reviewers reported blockers.
+- **Asking the user** -> every request to the user to decide uses one format: lettered options (A, B, C) under numbered questions (reply `1 A 2 C`), each with its pros and cons, the recommended option marked, and why it is recommended (see Decision requests in `guides/delivery-scope.md`). Questions that only collect a fact are exempt.
 
 These rules apply in order, top to bottom (Clarify is checked before escalation, and escalation before iteration). A round that still has a blocker and matches none of them also iterates. If `bd` is unavailable, list follow-ups in a `### Follow-ups` section.
 

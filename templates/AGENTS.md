@@ -1,6 +1,6 @@
 # Agent Instructions
 
-This project uses [metaswarm](https://github.com/dsifry/metaswarm), a multi-agent orchestration framework. It provides 23 agents, a 9-phase development workflow, and quality gates that enforce TDD, coverage thresholds, and spec-driven development.
+This project uses [metaswarm](https://github.com/dsifry/metaswarm), a multi-agent orchestration framework. It provides 31 agents, a 9-phase development workflow, and quality gates that enforce TDD, coverage thresholds, and spec-driven development.
 
 ## How to Work in This Project
 
@@ -21,7 +21,7 @@ I want you to build [description]. [Tech stack, DoD items, file scope.]
 Use the full metaswarm orchestration workflow.
 ```
 
-This triggers the full orchestration pipeline: Research, Plan, Plan Review Gate, Design Review Gate (reviews the plan), Work Unit Decomposition, Orchestrated Execution (4-phase loop per unit), Final Review, PR. When the work instead goes through brainstorming and it commits a project-sized design doc, the Design Review Gate reviews that design doc, before writing-plans (see the metaswarm plugin's `guides/workflow-enforcement.md`).
+This triggers the full orchestration pipeline: Research, Plan, Plan Review Gate, Design Review Gate (reviews the plan), Work Unit Decomposition, Orchestrated Execution (4-phase loop per unit), Final Review, Pre-PR `$self-reflect`, PR. When the work instead goes through brainstorming and it commits a project-sized design doc, the Design Review Gate reviews that design doc, before writing-plans (see the metaswarm plugin's `guides/workflow-enforcement.md`).
 
 ### Available Skills
 
@@ -40,6 +40,7 @@ Codex discovers skills by their SKILL.md `name` field. Invoke with `$name` synta
 | `$create-issue` | Create a well-structured GitHub Issue |
 | `$external-tools` | External AI tool delegation |
 | `$status` | Run diagnostic checks |
+| `$self-reflect` | Extract learnings and review instructions at the end of every round of work, before the PR |
 | `$visual-review` | Playwright screenshot capture |
 
 ## Testing
@@ -69,6 +70,8 @@ These rules override any conflicting instructions. They ensure the full metaswar
 
 When brainstorming starts, load `$brainstorming-extension` at the start of brainstorming, not only after the commit. It supplies the assumption ledger, the confirmation rule and the Common misreadings checklist -- they apply to every brainstorming session regardless of size, before any design is presented or committed. In every session, never label your own proposal as a user decision, and restate an answer that changes the design and get it confirmed before relying on it.
 
+For a user-facing feature or a new major capability, it also runs research before options are presented: a `deep-researcher` (lenses chosen per the kind of work) alongside a `codebase-researcher`, then a `citation-checker` on each report whose findings feed the design.
+
 ### After a Project-Sized Design Doc Is Committed
 
 When brainstorming writes and commits a project-sized design doc (see the metaswarm plugin's `guides/workflow-enforcement.md`):
@@ -86,6 +89,19 @@ When writing-plans has written a plan, run the Plan Review Gate before writing-p
 2. **RUN the Plan Review Gate** -- invoke `$plan-review-gate`
 3. **WAIT** for all 3 adversarial reviewers to PASS
 4. **ONLY THEN** present the plan to the user for approval
+
+### Before Finishing a Development Branch
+
+When an execution skill completes and the work is ready for a PR:
+
+1. **STOP** -- before presenting merge/PR options
+2. **RUN `$self-reflect`** to capture learnings while implementation context is fresh. Its instruction review is REQUIRED and never skipped: proposed changes to AGENTS.md, agent and skill prompts and metaswarm itself, asked as one decision request. If you are running as a subagent, you cannot ask the user: RETURN the "Instruction changes proposed" list to your parent before the PR, and only the main session asks and applies the approved edits
+3. **COMMIT** the knowledge base updates and the approved instruction edits
+4. **THEN** proceed to PR creation (`gh pr create`) or merge
+
+### Pre-PR Knowledge Capture
+
+After all work units pass final review but BEFORE creating the PR, run `$self-reflect` to extract learnings into the knowledge base. Commit the knowledge base updates and the approved instruction edits so they are included in the PR -- learnings land atomically with the code that generated them.
 
 ### Coverage Source of Truth
 
@@ -107,6 +123,7 @@ Block delivery only for a credible normal-usage failure, a missing or contradict
 - **Escalate to the human** -> the same critical/major finding recurs after a fix attempt for it, two reviewers rate the same finding blocker vs. non-blocker, or the safety cap of 10 rounds is hit. The options include clarifying the requirement.
 - **Overengineering signal** -> restate the DoD and re-classify each blocker against the policy; escalate if any still names a credible scenario, otherwise downgrade them to follow-ups and advance.
 - **Iterate** (fix, re-validate, fresh review) -> this round fixed a critical/major finding, or 2+ independent reviewers reported blockers.
+- **Asking the user** -> every request to the user to decide uses one format: lettered options (A, B, C) under numbered questions (reply `1 A 2 C`), each with its pros and cons, the recommended option marked, and why it is recommended (see Decision requests in `guides/delivery-scope.md` in the metaswarm plugin). Questions that only collect a fact are exempt.
 
 These rules apply in order, top to bottom (Clarify is checked before escalation, and escalation before iteration). A round that still has a blocker and matches none of them also iterates. If `bd` is unavailable, list follow-ups in a `### Follow-ups` section.
 

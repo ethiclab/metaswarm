@@ -11,7 +11,7 @@
 # Can be sourced: resolve_role_model <role> <host> prints the configured model.
 # Bash 3.2 compatible (no associative arrays, no mapfile).
 
-ROLES="design-reviewer plan-reviewer researcher planner coder adversarial-reviewer pr-shepherd-agent knowledge-curator-agent"
+ROLES="design-reviewer plan-reviewer codebase-researcher deep-researcher deep-researcher-second citation-checker researcher planner mechanical-coder coder supercoder debugger security-coder adversarial-reviewer pr-shepherd-agent knowledge-curator-agent"
 HEADER_RE='^<!-- generated-by: metaswarm '
 
 # --- Locate plugin root, project root, version ---
@@ -41,7 +41,23 @@ init_env() {
   MS_CONFIG="$MS_PROJECT/.metaswarm/models.yaml"
   MS_AGENTS="$MS_PROJECT/.claude/agents"
   MS_OC_AGENTS="$MS_PROJECT/.opencode/agents"
-  MS_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MS_PLUGIN/.claude-plugin/plugin.json" | head -1)"
+  # The plugin manifest carries the version. The npm package does not ship .claude-plugin/, so
+  # fall back to its package.json.
+  local vf
+  MS_VERSION=""
+  for vf in "$MS_PLUGIN/.claude-plugin/plugin.json" "$MS_PLUGIN/package.json"; do
+    [ -f "$vf" ] || continue
+    MS_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$vf" | head -1)"
+    if [ -n "$MS_VERSION" ]; then break; fi
+  done
+  return 0
+}
+
+# generate and check write or compare the version in each header; resolve and clean do not need it.
+need_version() {
+  [ -n "$MS_VERSION" ] && return 0
+  echo "cannot read the metaswarm version from $MS_PLUGIN/.claude-plugin/plugin.json or $MS_PLUGIN/package.json" >&2
+  exit 3
 }
 
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }
@@ -121,6 +137,18 @@ cfg_get() { printf '%s' "$MS_CFG" | sed -n "s/^$1=//p" | head -1; }
 
 plugin_field() { sed -n "s/^$2: //p" "$MS_PLUGIN/agents/$1.md" | head -1; }
 
+# claude_model <role>: roles.<role>.claude, else a legacy key: escalation.coder.claude for
+# supercoder; for the deprecated researcher alias and codebase-researcher, each other's key
+# (roles.researcher is read for one release). Else empty. Needs parse_models to have run.
+claude_model() {
+  local m
+  m="$(cfg_get "roles.$1.claude")"
+  if [ -z "$m" ] && [ "$1" = supercoder ]; then m="$(cfg_get "escalation.coder.claude")"; fi
+  if [ -z "$m" ] && [ "$1" = codebase-researcher ]; then m="$(cfg_get "roles.researcher.claude")"; fi
+  if [ -z "$m" ] && [ "$1" = researcher ]; then m="$(cfg_get "roles.codebase-researcher.claude")"; fi
+  printf '%s' "$m"
+}
+
 # resolve_role_model <role> <host>: configured model, else the plugin default
 # (agents/<role>.md frontmatter for claude; empty for codex/gemini = adapter built-in,
 # and for opencode = the invoking agent's model).
@@ -128,7 +156,10 @@ resolve_role_model() {
   local m
   init_env
   parse_models
-  m="$(cfg_get "roles.$1.$2")"
+  if [ "$2" = claude ]; then m="$(claude_model "$1")"; else m="$(cfg_get "roles.$1.$2")"; fi
+  # The deprecated researcher alias and codebase-researcher read each other's key on every host.
+  if [ -z "$m" ] && [ "$2" != claude ] && [ "$1" = codebase-researcher ]; then m="$(cfg_get "roles.researcher.$2")"; fi
+  if [ -z "$m" ] && [ "$2" != claude ] && [ "$1" = researcher ]; then m="$(cfg_get "roles.codebase-researcher.$2")"; fi
   if [ -z "$m" ] && [ "$2" = claude ]; then m="$(plugin_field "$1" model)"; fi
   [ -z "$m" ] || echo "$m"
 }
@@ -138,7 +169,7 @@ resolve_role_model() {
 # render <role>: write the full generated file to stdout
 render() {
   local role="$1" model tmp hash
-  model="$(cfg_get "roles.$role.claude")"
+  model="$(claude_model "$role")"
   tmp="$(mktemp)"
   awk -v name="metaswarm-$role" -v model="$model" '
     /^---$/ { print; if (++dashes == 2) exit; next }
@@ -200,6 +231,7 @@ render_opencode() {
 }
 
 cmd_generate_opencode() {
+  need_version
   local force="${1:-0}" role roles f tmp problems=0
   if [ ! -f "$MS_CONFIG" ]; then
     echo "no models.yaml — no OpenCode agents to generate; run /setup to customize"
@@ -248,6 +280,7 @@ cmd_generate_opencode() {
 }
 
 cmd_check_opencode() {
+  need_version
   local role f drift=0 tmp
   if [ ! -f "$MS_CONFIG" ]; then
     for role in $ROLES; do
@@ -300,6 +333,7 @@ cmd_clean_opencode() {
 # --- Subcommands ---
 
 cmd_generate() {
+  need_version
   local force=0 role f tmp problems=0
   [ "${1:-}" = "--force" ] && force=1
   if [ ! -f "$MS_CONFIG" ]; then
@@ -334,6 +368,7 @@ cmd_generate() {
 }
 
 cmd_check() {
+  need_version
   local role f drift=0 tmp
   if [ ! -f "$MS_CONFIG" ]; then
     for f in "$MS_AGENTS"/metaswarm-*.md; do
