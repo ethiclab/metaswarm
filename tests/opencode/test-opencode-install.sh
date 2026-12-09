@@ -93,12 +93,12 @@ mk_tree() {
   mkdir -p "$t/skills/not-a-skill"; echo "no SKILL.md here" > "$t/skills/not-a-skill/notes.txt"
   for f in prime.md status.md start-task.md $EXCLUDED; do cp "$ROOT/commands/$f" "$t/commands/$f"; done
   echo 'description = "x"' > "$t/commands/metaswarm/prime.toml"
-  rm -f "$t/.opencode/plugins/metaswarm-session.js" "$t/.opencode/mcp/beads-mcp-server.ts"
+  rm -f "$t/.opencode/session/metaswarm-session.js" "$t/.opencode/mcp/beads-mcp-server.ts"
 }
 # add_wu4_stubs <tree>: the two files that arrive with the plugin/MCP work unit
 add_wu4_stubs() {
-  mkdir -p "$1/.opencode/plugins" "$1/.opencode/mcp"
-  echo 'export default { id: "metaswarm-session" };' > "$1/.opencode/plugins/metaswarm-session.js"
+  mkdir -p "$1/.opencode/session" "$1/.opencode/mcp"
+  echo 'export default { id: "metaswarm-session" };' > "$1/.opencode/session/metaswarm-session.js"
   echo '// stub beads MCP server' > "$1/.opencode/mcp/beads-mcp-server.ts"
 }
 write_user_agent() { printf -- '---\ndescription: mine\nmode: primary\n---\n\n# My own agent\n' > "$1"; }
@@ -118,6 +118,14 @@ echo "Test 1: static checks"
 [ -f "$INSTALL" ] && pass "install.sh exists" || fail "install.sh exists"
 [ -x "$INSTALL" ] && pass "install.sh is executable" || fail "install.sh is executable"
 bash -n "$INSTALL" 2>/dev/null && pass "bash -n" || fail "bash -n"
+# OpenCode loads <project>/.opencode/{plugins,agents,commands,skills} on its own. If the
+# repository carried any of them, starting OpenCode inside a metaswarm checkout would load
+# them a second time next to the global install ("Duplicate plugin ID").
+autoload=""
+for d in plugin plugins agent agents command commands skill skills; do
+  if [ -e "$ROOT/.opencode/$d" ]; then autoload="$autoload $d"; fi
+done
+[ -z "$autoload" ] && pass "the repository has no auto-loaded .opencode directory" || fail "auto-loaded .opencode directories in the repository:$autoload"
 for pat in 'readlink -f' 'realpath' 'sed -i' 'declare -A' 'mapfile' '--force' '${[A-Za-z_]*,,}' '&>>' 'rm -rf' 'rm -fr' 'rm -r '; do
   if [ -f "$INSTALL" ] && ! grep -q -e "$pat" "$INSTALL"; then pass "no '$pat'"; else fail "no '$pat'"; fi
 done
@@ -253,7 +261,7 @@ echo "Test 7: plugin and MCP server present in the checkout"
 new_env
 inst --from "$TW"
 check "exits 0 with a space in the checkout path" "$RC"
-[ "$(readlink "$OC/plugins/metaswarm-session.js" 2>/dev/null)" = "$TW/.opencode/plugins/metaswarm-session.js" ] && [ -f "$OC/plugins/metaswarm-session.js" ] && pass "plugin linked" || fail "plugin linked: $(readlink "$OC/plugins/metaswarm-session.js" 2>/dev/null)"
+[ "$(readlink "$OC/plugins/metaswarm-session.js" 2>/dev/null)" = "$TW/.opencode/session/metaswarm-session.js" ] && [ -f "$OC/plugins/metaswarm-session.js" ] && pass "plugin linked" || fail "plugin linked: $(readlink "$OC/plugins/metaswarm-session.js" 2>/dev/null)"
 [ "$(names "$OC/plugins")" = "metaswarm-session.js" ] && pass "only the plugin is linked under plugins/" || fail "plugins/: $(names "$OC/plugins" | tr '\n' ' ')"
 CFG="$OC/opencode.json"
 node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$CFG" 2>/dev/null && pass "config is valid JSON with a space in the path" || fail "config is valid JSON with a space in the path"
@@ -314,7 +322,7 @@ ok "real skill links resolve into the repository" links_into "$OC/skills" "$ROOT
 ok "real command links resolve into the repository" links_into "$OC/commands" "$ROOT/commands"
 for f in $EXCLUDED; do [ -f "$ROOT/commands/$f" ] || fail "excluded command $f no longer exists in commands/ (update the installer's list)"; done
 [ -f "$(json_get "$OC/opencode.json" instructions.0)" ] && pass "instructions[0] exists in the repository" || fail "instructions[0] missing: $(json_get "$OC/opencode.json" instructions.0)"
-if [ -f "$ROOT/.opencode/plugins/metaswarm-session.js" ]; then
+if [ -f "$ROOT/.opencode/session/metaswarm-session.js" ]; then
   [ -L "$OC/plugins/metaswarm-session.js" ] && pass "plugin present in the repository: linked" || fail "plugin present in the repository: linked"
 else
   [ ! -e "$OC/plugins/metaswarm-session.js" ] && pass "plugin absent from the repository: not linked" || fail "plugin absent from the repository: not linked"
@@ -341,7 +349,7 @@ check "fresh install exits 0 (last line: $(printf '%s' "$OUT" | tail -1))" "$RC"
 has "distro" && has "$(git -C "$CL" rev-parse --short HEAD)" && pass "prints the ref and the short commit" || fail "prints the ref and the short commit"
 ok "skill links resolve into the clone" links_into "$OC/skills" "$CL/skills"
 ok "command links resolve into the clone" links_into "$OC/commands" "$CL/commands"
-[ "$(readlink "$OC/plugins/metaswarm-session.js")" = "$CL/.opencode/plugins/metaswarm-session.js" ] && pass "plugin link resolves into the clone" || fail "plugin link"
+[ "$(readlink "$OC/plugins/metaswarm-session.js")" = "$CL/.opencode/session/metaswarm-session.js" ] && pass "plugin link resolves into the clone" || fail "plugin link"
 [ "$(names "$OC/agents")" = "$(names "$CL/agents")" ] && pass "agents generated from the clone" || fail "agents generated from the clone"
 [ "$(json_get "$OC/opencode.json" instructions.0)" = "$CL/.opencode/OPENCODE.md" ] && [ "$(json_get "$OC/opencode.json" mcp.servers.beads.command.1)" = "$CL/.opencode/mcp/beads-mcp-server.ts" ] && pass "config points into the clone" || fail "config points into the clone"
 has "PLUGIN_ROOT='$CL'" && pass "scoped function uses the clone path" || fail "scoped function uses the clone path"

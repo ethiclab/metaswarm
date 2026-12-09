@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/opencode/test-opencode-plugin.sh
 # Tests for the two OpenCode runtime files that the installer links and configures:
-#   .opencode/plugins/metaswarm-session.js   session plugin (OpenCode 1.x and 2.x)
+#   .opencode/session/metaswarm-session.js   session plugin (OpenCode 1.x and 2.x)
 #   .opencode/mcp/beads-mcp-server.ts        BEADS MCP server, run as `node <file>`
 #
 # The assertions are in helpers/*.mjs and run under node; this wrapper builds the
@@ -12,7 +12,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PHYS_ROOT="$(cd "$ROOT" && pwd -P)"
-PLUGIN="$ROOT/.opencode/plugins/metaswarm-session.js"
+PLUGIN="$ROOT/.opencode/session/metaswarm-session.js"
 SERVER="$ROOT/.opencode/mcp/beads-mcp-server.ts"
 HELPERS="$SCRIPT_DIR/helpers"
 PASS=0
@@ -70,17 +70,17 @@ else
 fi
 
 echo "Test 3: plugin imported through the installer's symlink"
-# The layout of a real install: <opencode dir>/plugins/<file> -> <clone>/.opencode/plugins/<file>,
+# The layout of a real install: <opencode dir>/plugins/<file> -> <clone>/.opencode/session/<file>,
 # here with the clone itself behind a symlinked directory. The root must be the
 # physical clone, whatever the working directory is.
 if [ -f "$PLUGIN" ]; then
-  mkdir -p "$TMP_BASE/real/clone/.opencode/plugins" "$TMP_BASE/real/clone/bin" "$TMP_BASE/oc/plugins" "$TMP_BASE/w3" "$TMP_BASE/w3p" "$TMP_BASE/w3c" "$TMP_BASE/elsewhere"
-  cp "$PLUGIN" "$TMP_BASE/real/clone/.opencode/plugins/metaswarm-session.js"
+  mkdir -p "$TMP_BASE/real/clone/.opencode/session" "$TMP_BASE/real/clone/bin" "$TMP_BASE/oc/plugins" "$TMP_BASE/w3" "$TMP_BASE/w3p" "$TMP_BASE/w3c" "$TMP_BASE/elsewhere"
+  cp "$PLUGIN" "$TMP_BASE/real/clone/.opencode/session/metaswarm-session.js"
   # what makes a directory a metaswarm checkout for the plugin
   : > "$TMP_BASE/real/clone/bin/metaswarm-agents.sh"
   : > "$TMP_BASE/real/clone/.opencode/install.sh"
   ln -s "$TMP_BASE/real" "$TMP_BASE/alias"
-  ln -s "$TMP_BASE/alias/clone/.opencode/plugins/metaswarm-session.js" "$TMP_BASE/oc/plugins/metaswarm-session.js"
+  ln -s "$TMP_BASE/alias/clone/.opencode/session/metaswarm-session.js" "$TMP_BASE/oc/plugins/metaswarm-session.js"
   (cd "$TMP_BASE/elsewhere" && run_checks "plugin (symlink)" "$HELPERS/plugin-checks.mjs" "$TMP_BASE/oc/plugins/metaswarm-session.js" "$PHYS_TMP/real/clone" "$TMP_BASE/w3"; echo "$PASS $FAIL" > "$TMP_BASE/counts")
   read -r PASS FAIL < "$TMP_BASE/counts"
   # A loader that keeps the symlink path in import.meta.url (node --preserve-symlinks

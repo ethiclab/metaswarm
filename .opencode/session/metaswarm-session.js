@@ -43,7 +43,8 @@ const MAX_CONTEXT_FILES = 3;
 const TRUNCATED = "\n... (truncated)";
 
 // The metaswarm checkout this file really lives in: two directories above
-// .opencode/plugins/. realpath, because OpenCode reaches the file through the
+// .opencode/session/ (not .opencode/plugins/: OpenCode would load it a second time as a
+// project plugin whenever it is started inside a metaswarm checkout). realpath, because OpenCode reaches the file through the
 // installer's symlink and a loader may or may not have resolved it already.
 // Returns null when that directory is not a metaswarm checkout, which is what
 // happens when the file was copied into <opencode dir>/plugins/ instead of linked.

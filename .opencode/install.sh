@@ -169,10 +169,10 @@ link_all() {
   done
   say "Linked $LINKED commands into $oc/commands"
 
-  if [ -f "$clone/.opencode/plugins/metaswarm-session.js" ]; then
+  if [ -f "$clone/.opencode/session/metaswarm-session.js" ]; then
     if mkdir -p "$oc/plugins"; then
       LINKED=0
-      link_one "$clone/.opencode/plugins/metaswarm-session.js" "$oc/plugins/metaswarm-session.js"
+      link_one "$clone/.opencode/session/metaswarm-session.js" "$oc/plugins/metaswarm-session.js"
       [ "$LINKED" = 0 ] || say "Linked the session plugin into $oc/plugins"
     else
       err "cannot create $oc/plugins"
