@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`metaswarm-agents.sh generate --host opencode` writes per-role models for OpenCode** (#56). A role that sets `roles.<role>.opencode` in `.metaswarm/models.yaml` (a `provider/model-id` value) gets `.opencode/agents/<role>.md` with OpenCode frontmatter (`mode: subagent`, `model:`) and the role's prompt. Roles without the key get no file and keep using the session model. `check --host opencode` reports drift and leftover files, `clean --host opencode` removes the generated files, and `resolve <role> opencode` prints the configured model. Hand-edited and user-owned files are never overwritten without `--force`. The Claude, Codex and Gemini paths are unchanged.
+
 ### Changed
 
 - **The `WAITING-ON:` line is shown only when it says something new** (`guides/waiting-on.md`). Agents used to end every turn with it, so the same unchanged list repeated turn after turn. Now it appears when an item is added, changed or removed (a new `YOU:` item always shows at once; an item the human resolved counts as removed, so `E` never explains a finished item), or as a reminder when it has not been shown in the last hour. `E` still explains the latest line shown.
